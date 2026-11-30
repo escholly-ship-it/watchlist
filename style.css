@@ -217,8 +217,8 @@ body {
 }
 
 .btn-key {
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--ghost);
   background: var(--surface-2);
@@ -241,8 +241,8 @@ body {
 }
 
 .btn-add {
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   border-radius: var(--radius-pill);
   border: none;
   background: linear-gradient(135deg, var(--primary-light), var(--primary));
@@ -2676,8 +2676,8 @@ body.is-offline {
 .view-tab {
   flex: 1 1 0;
   min-width: 0;
-  min-height: 38px;
-  padding: 5px 6px;
+  min-height: 48px;
+  padding: 6px 6px;
   border: none;
   border-radius: var(--radius-pill);
   background: transparent;
@@ -4060,6 +4060,234 @@ body.is-offline {
   transition: background 0.15s;
 }
 
-.btn-trailer:hover {
-  background: rgba(77, 142, 255, 0.2);
+/* ============================================
+   MOBBIN DICE ANPASSUNGEN — ANLASSLEISTE, SAMMLUNGS-GEOMETRIE & KONTRAST-IMPULS
+   (Native-App-Ready >= 48px Tippziele, >= 16px Randschutz, strikte No-Line-Rule)
+   ============================================ */
+
+.occasion-strip {
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: 4px max(16px, var(--margin-outer)) 10px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (min-width: 640px) {
+  .occasion-strip {
+    display: flex;
+    gap: 14px;
+  }
+}
+
+.occ-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 4px 2px;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color 0.14s ease, transform 0.12s ease;
+}
+
+.occ-btn:active {
+  transform: scale(0.95);
+}
+
+.occ-icon {
+  width: 40px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  display: grid;
+  place-items: center;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.occ-btn[aria-pressed="true"] {
+  color: var(--text);
+}
+
+.occ-btn[aria-pressed="true"] .occ-icon {
+  background: var(--primary);
+  color: var(--primary-dark);
+}
+
+.occ-lbl {
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Wegklickbarer Kontrast-Impuls in Für dich */
+.mag-contrast-prompt {
+  margin-bottom: var(--space-4);
+  border-radius: 18px;
+  background: var(--text);
+  color: var(--surface-0);
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mag-prompt-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.mag-prompt-sub {
+  margin-top: 2px;
+  font-size: 0.78rem;
+  color: var(--surface-5);
+}
+
+.mag-prompt-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.mag-prompt-cta {
+  min-height: 48px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--surface-0);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mag-prompt-close {
+  width: 48px;
+  height: 48px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: rgba(6, 14, 32, 0.1);
+  color: var(--surface-0);
+  font-size: 1.15rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* Dynamische DICE Sammlungs-Geometrie in Für dich (ohne Linien!) */
+.mag-collections-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  margin-bottom: var(--space-5);
+}
+
+@media (min-width: 720px) {
+  .mag-collections-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+.mag-stack-wrap {
+  position: relative;
+  padding-top: 6px;
+  padding-right: 8px;
+  min-width: 0;
+}
+
+.mag-stack-layer-2,
+.mag-stack-layer-1 {
+  position: absolute;
+  inset: 0;
+  border-radius: 18px;
+  clip-path: polygon(0 0, calc(100% - 24px) 0, 100% 24px, 100% 100%, 0 100%);
+  pointer-events: none;
+}
+
+.mag-stack-layer-2 {
+  background: var(--surface-4);
+  transform: translate(2px, 0) rotate(1deg);
+  opacity: 0.55;
+}
+
+.mag-stack-layer-1 {
+  background: var(--surface-5);
+  transform: translate(-2px, 3px) rotate(-0.5deg);
+  opacity: 0.75;
+}
+
+.mag-collection-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-height: 92px;
+  padding: 14px 16px;
+  border: none;
+  border-radius: 18px;
+  background: linear-gradient(135deg, var(--surface-3) 0%, var(--surface-2) 100%);
+  clip-path: polygon(0 0, calc(100% - 24px) 0, 100% 24px, 100% 100%, 0 100%);
+  color: var(--text);
+  font-family: inherit;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.14s ease, background 0.16s ease;
+}
+
+.mag-collection-card:active {
+  transform: scale(0.985);
+}
+
+.mag-collection-card[aria-pressed="true"] {
+  background: linear-gradient(135deg, rgba(77, 142, 255, 0.28) 0%, var(--surface-3) 100%);
+}
+
+.mag-coll-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-4);
+  color: var(--primary-light);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.mag-collection-card[aria-pressed="true"] .mag-coll-pill {
+  background: var(--primary);
+  color: var(--primary-dark);
+}
+
+.mag-coll-title {
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.mag-coll-meta {
+  font-size: 0.78rem;
+  color: var(--text-muted);
 }

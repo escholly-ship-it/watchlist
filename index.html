@@ -121,6 +121,40 @@
       </button>
     </div>
 
+    <!-- DICE Anlass-Schnellwahl (Native-App-Ready: >= 48px Tippziele, >= 16px Randschutz, No-Line-Rule) -->
+    <div class="occasion-strip" id="occasionStrip" role="group" aria-label="Schnellwahl Meine Liste">
+      <button class="occ-btn" type="button" data-list-occ="all" aria-pressed="true">
+        <span class="occ-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        </span>
+        <span class="occ-lbl">Alle</span>
+      </button>
+      <button class="occ-btn" type="button" data-list-occ="movie" aria-pressed="false">
+        <span class="occ-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="7" y1="4" x2="7" y2="20"/><line x1="17" y1="4" x2="17" y2="20"/></svg>
+        </span>
+        <span class="occ-lbl">Filme</span>
+      </button>
+      <button class="occ-btn" type="button" data-list-occ="tv" aria-pressed="false">
+        <span class="occ-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><polyline points="17 2 12 7 7 2"/></svg>
+        </span>
+        <span class="occ-lbl">Serien</span>
+      </button>
+      <button class="occ-btn" type="button" data-list-occ="mediathek" aria-pressed="false">
+        <span class="occ-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+        </span>
+        <span class="occ-lbl">Mediathek</span>
+      </button>
+      <button class="occ-btn" type="button" data-list-occ="top" aria-pressed="false">
+        <span class="occ-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        </span>
+        <span class="occ-lbl">Top ★</span>
+      </button>
+    </div>
+
     <!-- Für-Dich Streaming-Hub (Magazin v3) -->
     <section class="discover-view hidden" id="discoverView" aria-label="Persönliche Empfehlungen"></section>
 
