@@ -11,7 +11,8 @@
 // v9 (Direkt-Streams + ARD/ZDF vorne): RTL+/Joyn/ARD CRID Live-Links, feste Sender-Sortierung
 // v10 (Live-TV ohne Sky): 5 Direkt-Stream-Sender (ARD, ZDF, RTL+, Joyn) — Sky Go bleibt in Merkliste & Für dich
 // v11 (Sky iOS ohne Web-Suchlink): Sky-CTA nur auf macOS (skygo://), auf iOS/Web kein sky.de/suche-Button
-const CACHE_VERSION = 'v11';
+// v12 (Mobbin DICE & Anlassleiste): 5-Anlass-Leiste, DICE-Sammlungen & Mediathek-Kontrastimpuls
+const CACHE_VERSION = 'v12';
 const SHELL_CACHE = `watchlist-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `watchlist-runtime-${CACHE_VERSION}`;
 

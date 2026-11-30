@@ -256,6 +256,10 @@ let deletedItems = [];
 let activeFilter = 'all';
 let activeService = null;
 let activeSort = 'added';
+let activeListOccasion = 'all';
+let activeMagCollection = null;
+const FREE_SERVICE_IDS = new Set(SERVICES.filter(s => s.free).map(s => s.id));
+const FREE_PROMPT_DISMISS_KEY = 'watchlist_free_prompt_dismissed_v1';
 let selectedTmdb = null;
 let selectedService = null;
 let availableServices = [];
@@ -1410,6 +1414,12 @@ function renderWatchlist() {
     filtered = filtered.filter(i => i.serviceId === activeService);
   }
 
+  if (activeListOccasion === 'mediathek') {
+    filtered = filtered.filter(i => FREE_SERVICE_IDS.has(i.serviceId));
+  } else if (activeListOccasion === 'top') {
+    filtered = filtered.filter(i => (Number(i.rating) || 0) >= 7.5);
+  }
+
   // WL-23: strikt zweiwertiger Split — truthy watched -> gesehen, alles
   // andere (auch undefined) bleibt offen. Kein drittes Bucket.
   const bySort = (a, b) => {
@@ -1471,6 +1481,7 @@ function renderWatchlist() {
 
   renderSeenSection(seen);
   updateFilterPill();
+  syncOccasionStrip();
   updateViewCounts();
   if (activeMainView === 'discover') refreshDiscoverButtonStates();
   if (activeMainView === 'live' || activeMainView === 'primetime') renderLiveView();
@@ -2953,6 +2964,8 @@ function switchMainView(view) {
   }
   if ($discoverView) $discoverView.classList.toggle('hidden', next !== 'discover');
   if ($liveView) $liveView.classList.toggle('hidden', next !== 'live' && next !== 'primetime');
+  const $occStrip = document.getElementById('occasionStrip');
+  if ($occStrip) $occStrip.classList.toggle('hidden', next !== 'list');
 
   if (next === 'discover') {
     renderDiscoverView();
@@ -3227,6 +3240,34 @@ function pickSpotlightItem(filtered) {
   return filtered[0];
 }
 
+function syncOccasionStrip() {
+  const $occStrip = document.getElementById('occasionStrip');
+  if (!$occStrip) return;
+  const activeKey = activeListOccasion === 'mediathek' || activeListOccasion === 'top'
+    ? activeListOccasion
+    : (activeFilter === 'movie' || activeFilter === 'tv' ? activeFilter : 'all');
+  $occStrip.querySelectorAll('[data-list-occ]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.listOcc === activeKey));
+  });
+}
+
+(function bindOccasionStrip() {
+  const $occStrip = document.getElementById('occasionStrip');
+  if (!$occStrip) return;
+  $occStrip.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-list-occ]');
+    if (!btn) return;
+    const occ = btn.dataset.listOcc || 'all';
+    if (occ === 'movie' || occ === 'tv' || occ === 'all') {
+      activeFilter = occ;
+      activeListOccasion = 'all';
+    } else {
+      activeListOccasion = activeListOccasion === occ ? 'all' : occ;
+    }
+    renderWatchlist();
+  });
+})();
+
 function renderDiscoverView() {
   if (!$discoverView) return;
   const all = magazineItems();
@@ -3247,7 +3288,79 @@ function renderDiscoverView() {
   }
 
   const providerBarHtml = buildProviderFilterBarHtml(all);
-  const filtered = filterMagazineByProvider(all, activeMagProvider);
+  const baseFiltered = filterMagazineByProvider(all, activeMagProvider);
+
+  const isShortItem = (it) => (it.runtime && Number(it.runtime) <= 105) || (it.type === 'tv' && it.runtime && Number(it.runtime) <= 45);
+  const isFreeItem = (it) => !!primaryServiceForMag(it)?.free;
+  const isMiniSeries = (it) => it.type === 'tv' && (!it.seasons || Number(it.seasons) <= 1);
+
+  const shortCount = baseFiltered.filter(isShortItem).length;
+  const freeCount = baseFiltered.filter(isFreeItem).length;
+  const miniCount = baseFiltered.filter(isMiniSeries).length;
+
+  const collections = [];
+  if (shortCount >= 2) {
+    collections.push({
+      id: 'short',
+      badge: `✦ Sammlung · ${shortCount} Titel`,
+      title: 'Feierabend unter 105 Minuten',
+      meta: 'Kompakte Filme & kurze Folgen für heute Abend',
+      match: isShortItem,
+    });
+  }
+  if (freeCount >= 2) {
+    collections.push({
+      id: 'free',
+      badge: `● Mediathek · ${freeCount} frei`,
+      title: 'Sofort frei in ARD, ZDF & ARTE',
+      meta: 'Ohne Abo direkt abspielbar',
+      match: isFreeItem,
+    });
+  } else if (miniCount >= 2) {
+    collections.push({
+      id: 'miniseries',
+      badge: `✦ Miniserien · ${miniCount} Tipps`,
+      title: 'Abgeschlossene Staffeln & Neustarts',
+      meta: 'Schnell durchgeschaut ohne Endlos-Bindung',
+      match: isMiniSeries,
+    });
+  }
+
+  let promptDismissed = false;
+  try { promptDismissed = localStorage.getItem(FREE_PROMPT_DISMISS_KEY) === '1'; } catch { /* ignore */ }
+  const promptHtml = freeCount >= 1 && !promptDismissed && activeMagCollection !== 'free'
+    ? `
+      <div class="mag-contrast-prompt" role="region" aria-label="Mediathek-Tipp">
+        <div>
+          <div class="mag-prompt-title">${freeCount} freie Mediathek-${freeCount === 1 ? 'Empfehlung passt' : 'Empfehlungen passen'} zu dir</div>
+          <div class="mag-prompt-sub">ARD, ZDF, ARTE &amp; 3sat · sofort ohne Abo starten</div>
+        </div>
+        <div class="mag-prompt-actions">
+          <button class="mag-prompt-cta" type="button" data-mag-coll="free">Ansehen</button>
+          <button class="mag-prompt-close" type="button" data-mag-dismiss-prompt="1" aria-label="Hinweis ausblenden">×</button>
+        </div>
+      </div>`
+    : '';
+
+  const collectionsHtml = collections.length > 0
+    ? `
+      <div class="mag-collections-row" aria-label="Kuratierte Sammlungen">
+        ${collections.map((c) => `
+          <div class="mag-stack-wrap">
+            <div class="mag-stack-layer-2" aria-hidden="true"></div>
+            <div class="mag-stack-layer-1" aria-hidden="true"></div>
+            <button class="mag-collection-card" type="button" data-mag-coll="${c.id}" aria-pressed="${activeMagCollection === c.id}">
+              <span class="mag-coll-pill">${esc(c.badge)}</span>
+              <span class="mag-coll-title">${esc(c.title)}</span>
+              <span class="mag-coll-meta">${esc(c.meta)}</span>
+            </button>
+          </div>
+        `).join('')}
+      </div>`
+    : '';
+
+  const activeColl = collections.find((c) => c.id === activeMagCollection);
+  const filtered = activeColl ? baseFiltered.filter(activeColl.match) : baseFiltered;
   const hero = pickSpotlightItem(filtered);
   const heroKey = hero ? hero.key : null;
 
@@ -3275,6 +3388,8 @@ function renderDiscoverView() {
   $discoverView.innerHTML = `
     ${buildTasteSummaryHtml()}
     ${providerBarHtml}
+    ${promptHtml}
+    ${collectionsHtml}
     ${hero ? spotlightHeroHtml(hero) : ''}
     ${railsHtml}`;
 }
@@ -4006,6 +4121,19 @@ async function addRecommendationFromMagazine(rec) {
 // Delegierte Handler fuer den Für-Dich Streaming-Hub (#discoverView) & das Magazin-Detail-Sheet (#magazineModalBody)
 if ($discoverView) {
   $discoverView.addEventListener('click', (e) => {
+    const dismissPromptBtn = e.target.closest('[data-mag-dismiss-prompt]');
+    if (dismissPromptBtn) {
+      try { localStorage.setItem(FREE_PROMPT_DISMISS_KEY, '1'); } catch { /* ignore */ }
+      renderDiscoverView();
+      return;
+    }
+    const collBtn = e.target.closest('[data-mag-coll]');
+    if (collBtn) {
+      const nextColl = collBtn.dataset.magColl || null;
+      activeMagCollection = activeMagCollection === nextColl ? null : nextColl;
+      renderDiscoverView();
+      return;
+    }
     const refreshBtn = e.target.closest('[data-mag-refresh]');
     if (refreshBtn) {
       refreshMagazineNow();
