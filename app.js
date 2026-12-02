@@ -1227,7 +1227,7 @@ function tmdbPoster(path, size = 'w342') {
 // Annahme 20 px = --margin-outer (1.25rem bei 16-px-Wurzelschrift); bei
 // vergroesserter Browser-Schrift ueberschaetzt sizes nur (kostet Bytes,
 // keine Unschaerfe).
-const POSTER_SIZES = '(min-width: 1024px) min(calc((100vw - 90px) / 6), 232px), (min-width: 768px) calc((100vw - 72px) / 5), (min-width: 500px) calc((100vw - 48px) / 4), calc((100vw - 28px) / 3)';
+const POSTER_SIZES = '(min-width: 1200px) min(calc((100vw - 90px) / 6), 232px), (min-width: 960px) calc((100vw - 80px) / 5), (min-width: 760px) calc((100vw - 64px) / 4), (min-width: 520px) calc((100vw - 44px) / 3), calc((100vw - 42px) / 2)';
 
 function posterSrcset(path) {
   return `${tmdbPoster(path, 'w185')} 185w, ${tmdbPoster(path, 'w342')} 342w, ${tmdbPoster(path, 'w500')} 500w`;
@@ -1517,37 +1517,98 @@ function updateFilterPill() {
   $pillFilter.classList.toggle('pill-active', !isDefault);
 }
 
+function toggleCardShortlist(item) {
+  if (!item || item.watched) return;
+  if (isOnShortlist(item.id)) {
+    removeFromShortlist(item.id);
+    showAutoAddToast(`„${item.title}" von Shortlist entfernt`, 'info');
+  } else {
+    if (!addToShortlist(item.id)) {
+      showAutoAddToast(`Shortlist ist voll (max ${SHORTLIST_MAX})`, 'info');
+      return;
+    }
+    showAutoAddToast(`★ „${item.title}" auf Shortlist`, 'success');
+  }
+  renderWatchlist();
+}
+
+function toggleItemWatched(item) {
+  if (!item) return;
+  const before = { watched: item.watched, shortlist: item.shortlist };
+  item.watched = !item.watched;
+  item.updatedAt = Date.now();
+  if (item.watched && item.shortlist != null) {
+    item.shortlist = null;
+    reindexShortlist();
+  }
+  saveItems();
+  renderShortlist();
+  renderWatchlist();
+  if (item.watched) showUndoBar(`„${item.title}" als geschaut markiert`, () => undoWatched(item.id, before));
+}
+
 function createCard(item) {
-  const card = document.createElement('div');
+  const card = document.createElement('article');
   card.className = 'card' + (item.watched ? ' watched' : '');
   card.dataset.id = item.id;
-  card.setAttribute('tabindex', '0');
-  card.setAttribute('role', 'button');
   const svc = SERVICES.find(s => s.id === item.serviceId);
   // WL-30: Merkmal "manuell", wenn der gezeigte Dienst von Hand gesetzt ist
   const pinned = !!svc && pinnedService(item) === svc.id;
-  card.setAttribute('aria-label', `${esc(item.title)} öffnen${pinned ? ', Dienst von dir gesetzt' : ''}`);
+  const onShort = !item.watched && isOnShortlist(item.id);
+  const shortFull = !onShort && isShortlistFull();
+  const openLabel = `${item.title} öffnen${pinned ? ', Dienst von dir gesetzt' : ''}`;
+  const shortLabel = onShort ? `${item.title} von Shortlist entfernen` : `${item.title} zur Shortlist hinzufügen`;
+  const watchedLabel = item.watched ? `${item.title} als nicht gesehen markieren` : `${item.title} als geschaut markieren`;
 
   card.innerHTML = `
-    ${item.poster
-      ? `<img class="card-poster" src="${tmdbPoster(item.poster)}" srcset="${posterSrcset(item.poster)}" sizes="${POSTER_SIZES}" alt="${escAttr(item.title)}" loading="lazy">`
-      : `<div class="card-no-poster">🎬</div>`
-    }
-    <div class="card-overlay">
-      <div class="card-title">${esc(item.title)}</div>
-      <div class="card-meta">
-        <span class="card-year">${esc(item.year)}</span>
-        <span class="card-type">${item.type === 'tv' ? 'Serie' : 'Film'}</span>
+    <div class="card-media">
+      ${item.poster
+        ? `<img class="card-poster" src="${tmdbPoster(item.poster)}" srcset="${posterSrcset(item.poster)}" sizes="${POSTER_SIZES}" alt="${escAttr(item.title)}" loading="lazy">`
+        : `<div class="card-no-poster">🎬</div>`
+      }
+      <button type="button" class="card-open-trigger" aria-label="${escAttr(openLabel)}"></button>
+      <div class="card-overlay">
+        <div class="card-title">${esc(item.title)}</div>
+        <div class="card-meta">
+          <span class="card-year">${esc(item.year)}</span>
+          <span class="card-type">${item.type === 'tv' ? 'Serie' : 'Film'}</span>
+        </div>
       </div>
+      ${svc
+        ? (pinned ? `<div class="card-marker-row">${svcMarkerHtml(svc)}<span class="card-pin-tag">${PIN_ICON}<span class="card-pin-text">manuell</span></span></div>` : svcMarkerHtml(svc))
+        : (item.serviceId == null ? `<div class="card-badge-vorgemerkt">${vorgemerktBadgeText(item)}</div>` : '')}
     </div>
-    ${svc
-      ? (pinned ? `<div class="card-marker-row">${svcMarkerHtml(svc)}<span class="card-pin-tag">${PIN_ICON}<span class="card-pin-text">manuell</span></span></div>` : svcMarkerHtml(svc))
-      : (item.serviceId == null ? `<div class="card-badge-vorgemerkt">${vorgemerktBadgeText(item)}</div>` : '')}
+    <div class="card-quick-actions" role="group" aria-label="Schnellaktionen für ${escAttr(item.title)}">
+      ${!item.watched ? `<button type="button" class="card-qbtn card-qbtn-shortlist${onShort ? ' active' : ''}" data-card-action="shortlist" aria-pressed="${onShort}" aria-label="${escAttr(shortLabel)}" title="${shortFull ? 'Shortlist voll (max 5)' : (onShort ? 'Von Shortlist entfernen' : 'Shortlist')}"${shortFull ? ' disabled' : ''}>
+        <span class="card-qbtn-ico" aria-hidden="true">${onShort ? '★' : '☆'}</span>
+        <span class="card-qbtn-lbl">Shortlist</span>
+      </button>` : ''}
+      <button type="button" class="card-qbtn card-qbtn-watched${item.watched ? ' active' : ''}" data-card-action="watched" aria-pressed="${!!item.watched}" aria-label="${escAttr(watchedLabel)}" title="${item.watched ? 'Nicht gesehen' : 'Geschaut'}">
+        <span class="card-qbtn-ico" aria-hidden="true">${item.watched ? '↩' : '✓'}</span>
+        <span class="card-qbtn-lbl">${item.watched ? 'Offen' : 'Geschaut'}</span>
+      </button>
+      <button type="button" class="card-qbtn card-qbtn-trailer" data-card-action="trailer" aria-label="Trailer für ${escAttr(item.title)} ansehen" title="Trailer">
+        <span class="card-qbtn-ico" aria-hidden="true">▶</span>
+        <span class="card-qbtn-lbl">Trailer</span>
+      </button>
+    </div>
   `;
 
-  card.addEventListener('click', () => openDetail(item));
-  card.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail(item); }
+  card.querySelector('.card-open-trigger').addEventListener('click', () => openDetail(item));
+  const $shortBtn = card.querySelector('.card-qbtn-shortlist');
+  if ($shortBtn) {
+    $shortBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleCardShortlist(item);
+    });
+  }
+  card.querySelector('.card-qbtn-watched').addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleItemWatched(item);
+  });
+  card.querySelector('.card-qbtn-trailer').addEventListener('click', (e) => {
+    e.stopPropagation();
+    openTrailerForWatchlistItem(item);
   });
   return card;
 }
@@ -1783,6 +1844,9 @@ async function openDetail(item) {
     $backdrop.style.backgroundImage = 'none';
     $backdrop.style.background = 'linear-gradient(135deg, #222, #333)';
   }
+  $backdrop.innerHTML = item.poster
+    ? `<img class="detail-poster-img" src="${tmdbPoster(item.poster, 'w500')}" alt="${escAttr(item.title)}" loading="eager">`
+    : '';
 
   const ratingPct = item.rating ? Math.round(item.rating * 10) : null;
 
@@ -1840,30 +1904,14 @@ async function openDetail(item) {
   const $shortlistBtn = $content.querySelector('.btn-shortlist');
   if ($shortlistBtn) {
     $shortlistBtn.addEventListener('click', () => {
-      if (isOnShortlist(item.id)) {
-        removeFromShortlist(item.id);
-      } else {
-        addToShortlist(item.id);
-      }
       closeDetailModal();
-      renderWatchlist();
+      toggleCardShortlist(item);
     });
   }
 
   $content.querySelector('.btn-watched').addEventListener('click', () => {
-    const before = { watched: item.watched, shortlist: item.shortlist };
-    item.watched = !item.watched;
-    item.updatedAt = Date.now();
-    // Remove from shortlist when marked as watched
-    if (item.watched && item.shortlist != null) {
-      item.shortlist = null;
-      reindexShortlist();
-    }
-    saveItems();
     closeDetailModal();
-    renderShortlist();
-    renderWatchlist();
-    if (item.watched) showUndoBar(`„${item.title}" als geschaut markiert`, () => undoWatched(item.id, before));
+    toggleItemWatched(item);
   });
 
   $content.querySelector('.btn-remove').addEventListener('click', () => {
@@ -3483,28 +3531,32 @@ function openMagazineItemDetail(key) {
 
   $magazineModalBody.innerHTML = `
     <div class="mag-detail-body" data-mag-key="${escAttr(it.key)}">
-      ${hero ? `<div class="mag-detail-hero"><img src="${escAttr(hero)}" alt=""></div>` : ''}
-      ${it.tagline ? `<p class="mag-tagline">„${esc(it.tagline)}"</p>` : ''}
-      ${provBadges ? `<div class="detail-providers" style="margin-bottom:0">${provBadges}</div>` : ''}
-      ${facts.length ? `<div class="mag-facts">${facts.slice(0, 4).map((f) => `<div class="mag-fact${f.accent ? ' mag-fact-accent' : ''}"><span class="mag-fact-big">${f.big}</span><span class="mag-fact-small">${f.small}</span></div>`).join('')}</div>` : ''}
-      ${it.overview ? `<p class="detail-overview" style="margin-bottom:0">${esc(it.overview)}</p>` : ''}
-      ${it.reason ? `<div class="mag-why"><span class="mag-box-label mag-why-label">Warum es zu dir passt</span><span class="mag-box-text">${esc(it.reason)}${fanInline}</span></div>` : ''}
-      ${castHtml}
-      ${tagsHtml}
-      ${recsHtml}
-      <div class="mag-detail-actions">
-        ${skyMagBtnHtml}
-        <button class="btn-primary-cta" type="button" data-mag-modal-action="trailer" data-mag-key="${escAttr(it.key)}">
-          <span aria-hidden="true">▶</span> Trailer ansehen
-        </button>
-        <div class="mag-detail-row">
-          <button class="btn-watched" type="button" data-mag-modal-action="add" data-mag-key="${escAttr(it.key)}">
-            ${onList ? '✓ Auf deiner Watchlist' : (it.is_upcoming && !provBadges ? '+ Vormerken' : '+ Auf die Watchlist')}
+      <div class="mag-detail-col-left">
+        ${hero ? `<div class="mag-detail-hero"><img src="${escAttr(hero)}" alt=""></div>` : ''}
+        ${it.tagline ? `<p class="mag-tagline">„${esc(it.tagline)}"</p>` : ''}
+        ${facts.length ? `<div class="mag-facts">${facts.slice(0, 4).map((f) => `<div class="mag-fact${f.accent ? ' mag-fact-accent' : ''}"><span class="mag-fact-big">${f.big}</span><span class="mag-fact-small">${f.small}</span></div>`).join('')}</div>` : ''}
+      </div>
+      <div class="mag-detail-col-right">
+        ${provBadges ? `<div class="detail-providers" style="margin-bottom:0">${provBadges}</div>` : ''}
+        ${it.overview ? `<p class="detail-overview" style="margin-bottom:0">${esc(it.overview)}</p>` : ''}
+        ${it.reason ? `<div class="mag-why"><span class="mag-box-label mag-why-label">Warum es zu dir passt</span><span class="mag-box-text">${esc(it.reason)}${fanInline}</span></div>` : ''}
+        ${castHtml}
+        ${tagsHtml}
+        ${recsHtml}
+        <div class="mag-detail-actions">
+          ${skyMagBtnHtml}
+          <button class="btn-primary-cta" type="button" data-mag-modal-action="trailer" data-mag-key="${escAttr(it.key)}">
+            <span aria-hidden="true">▶</span> Trailer ansehen
           </button>
-          <button class="btn-shortlist${onShort ? ' on-shortlist' : ''}" type="button" data-mag-modal-action="shortlist" data-mag-key="${escAttr(it.key)}">
-            ${onShort ? '★ Shortlist' : '☆ Shortlist'}
-          </button>
-          <button class="btn-remove" type="button" data-mag-modal-action="dismiss" data-mag-key="${escAttr(it.key)}">✕ Ausblenden</button>
+          <div class="mag-detail-row">
+            <button class="btn-watched" type="button" data-mag-modal-action="add" data-mag-key="${escAttr(it.key)}">
+              ${onList ? '✓ Auf deiner Watchlist' : (it.is_upcoming && !provBadges ? '+ Vormerken' : '+ Auf die Watchlist')}
+            </button>
+            <button class="btn-shortlist${onShort ? ' on-shortlist' : ''}" type="button" data-mag-modal-action="shortlist" data-mag-key="${escAttr(it.key)}">
+              ${onShort ? '★ Shortlist' : '☆ Shortlist'}
+            </button>
+            <button class="btn-remove" type="button" data-mag-modal-action="dismiss" data-mag-key="${escAttr(it.key)}">✕ Ausblenden</button>
+          </div>
         </div>
       </div>
     </div>`;
