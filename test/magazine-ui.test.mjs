@@ -55,6 +55,12 @@ function loadAppContext({ fetchImpl } = {}) {
       appendChild(child) {
         if (child && child.id) elementsById.set(child.id, child);
       },
+      replaceChildren(...nodes) {
+        txt = '';
+        for (const child of nodes) {
+          if (child && child.id) elementsById.set(child.id, child);
+        }
+      },
       get textContent() { return txt; },
       set textContent(v) {
         txt = String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
