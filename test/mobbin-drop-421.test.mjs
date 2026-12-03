@@ -65,6 +65,7 @@ test('createCard rendert Shortlist-, Geschaut- und Trailer-Schnellaktionen und s
       querySelectorAll() { return []; },
       appendChild(c) { el.children.push(c); return c; },
       append(...c) { el.children.push(...c); },
+      replaceChildren(...c) { el.children = [...c]; html = ''; },
       remove() {},
       closest() { return null; },
       focus() {},

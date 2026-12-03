@@ -950,7 +950,7 @@ function renderShortlist() {
   }
 
   $shortlistSection.classList.remove('hidden');
-  $shortlistTrack.innerHTML = '';
+  $shortlistTrack.replaceChildren();
 
   list.forEach((item, idx) => {
     const card = document.createElement('div');
@@ -2151,7 +2151,7 @@ function resetAddModal() {
   clearTimeout(searchTimeout);
   $searchInput.value = '';
   $searchClear.classList.add('hidden');
-  $searchResults.innerHTML = '';
+  $searchResults.replaceChildren();
   $searchResults.classList.remove('hidden');
   $serviceSelect.classList.add('hidden');
   document.querySelector('.search-wrapper').classList.remove('hidden');
@@ -2191,7 +2191,7 @@ function bindEvents() {
     clearTimeout(searchTimeout);
     const mySearch = ++searchSeq;
     if (q.length < 2) {
-      $searchResults.innerHTML = '';
+      $searchResults.replaceChildren();
       return;
     }
 
@@ -2216,7 +2216,7 @@ function bindEvents() {
     clearTimeout(searchTimeout);
     $searchInput.value = '';
     $searchClear.classList.add('hidden');
-    $searchResults.innerHTML = '';
+    $searchResults.replaceChildren();
     $searchInput.focus();
   });
 
@@ -2339,7 +2339,10 @@ function bindEvents() {
   }
   if ($syncKeyInput) {
     $syncKeyInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); applySyncKey($syncKeyInput.value); }
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        applySyncKey($syncKeyInput.value);
+      }
     });
   }
   const $btnSyncGen = document.getElementById('btnSyncGenerate');
@@ -3653,7 +3656,7 @@ async function openTrailerModal({ title, year, type, tmdbId, trailerKey, searchQ
 
   if ($title) $title.textContent = `${title || 'Trailer'} — Trailer`;
   $stage.innerHTML = '<div class="trailer-fallback"><div class="loading-spinner"></div><span>Trailer wird geladen…</span></div>';
-  $footer.innerHTML = '';
+  $footer.replaceChildren();
 
   const hadUnderlyingModal = ($detailModal && $detailModal.classList.contains('open'))
     || ($magazineModal && $magazineModal.classList.contains('open'));
@@ -3717,7 +3720,7 @@ async function openTrailerModal({ title, year, type, tmdbId, trailerKey, searchQ
 function closeTrailerModal() {
   if (!$trailerModal || !$trailerModal.classList.contains('open')) return;
   const $stage = document.getElementById('trailerStage');
-  if ($stage) $stage.innerHTML = ''; // Stoppt YouTube-Audio sofort
+  if ($stage) $stage.replaceChildren(); // Stoppt YouTube-Audio sofort
   $trailerModal.classList.remove('open');
   closeOverlay($trailerModal);
   if (($detailModal && $detailModal.classList.contains('open'))

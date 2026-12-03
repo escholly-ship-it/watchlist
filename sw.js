@@ -14,7 +14,8 @@
 // v12 (Mobbin DICE & Anlassleiste): 5-Anlass-Leiste, DICE-Sammlungen & Mediathek-Kontrastimpuls
 // v13 (Mobbin Web Drop #421): Widescreen-Spotlight >=960px, 48px Quick-Actions, 390px Chrome-Reduktion & viewport-fit=cover
 // v14 (Native-App-Readiness & Mobile-Sheet-Polish): Safe-Area-Tokens inkl. --wl-native-safe-*, Sheet-Safe-Bottom, 48px-Touch-Ziele, scroll-padding-inline & touch-action
-const CACHE_VERSION = 'v14';
+// v15 (Modern-Web-Guidance Teil A): IME-Schutz bei Sync-Key-Enter, parserfreies replaceChildren() & sibling-index()-Stagger mit @supports-Fallback
+const CACHE_VERSION = 'v15';
 const SHELL_CACHE = `watchlist-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `watchlist-runtime-${CACHE_VERSION}`;
 

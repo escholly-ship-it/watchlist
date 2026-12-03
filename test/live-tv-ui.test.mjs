@@ -60,6 +60,11 @@ function makeElement(id, tagName = 'div') {
     querySelector() { return null; },
     querySelectorAll() { return []; },
     appendChild(child) { el.children.push(child); return child; },
+    replaceChildren(...nodes) {
+      el.children = [...nodes];
+      el.innerHTML = '';
+      el.textContent = '';
+    },
     closest() { return null; },
   };
   return el;
@@ -172,7 +177,7 @@ function loadAppContext({ platform = 'MacIntel', maxTouchPoints = 0 } = {}) {
   return context;
 }
 
-test('index.html, style.css und sw.js enthalten V1 4-Tab-Navigation und #liveView (v14-Cache)', () => {
+test('index.html, style.css und sw.js enthalten V1 4-Tab-Navigation und #liveView (v15-Cache)', () => {
   assert.match(HTML_SRC, /id="tabList"/);
   assert.match(HTML_SRC, /id="tabDiscover"/);
   assert.match(HTML_SRC, /id="tabLiveNow"/);
@@ -183,7 +188,7 @@ test('index.html, style.css und sw.js enthalten V1 4-Tab-Navigation und #liveVie
   assert.match(CSS_SRC, /\.live-view/);
   assert.match(CSS_SRC, /#app\.view-live #watchlist/);
   assert.match(CSS_SRC, /#app\.view-primetime #watchlist/);
-  assert.match(SW_SRC, /CACHE_VERSION = 'v14'/);
+  assert.match(SW_SRC, /CACHE_VERSION = 'v15'/);
 });
 
 test('buildLiveNowItems und buildPrimetimeItems filtern Sky raus, pinnen ARD #1 + ZDF #2 vor RTL/Sat.1/ProSieben und verlinken Direkt-Streams', () => {
