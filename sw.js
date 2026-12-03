@@ -13,7 +13,8 @@
 // v11 (Sky iOS ohne Web-Suchlink): Sky-CTA nur auf macOS (skygo://), auf iOS/Web kein sky.de/suche-Button
 // v12 (Mobbin DICE & Anlassleiste): 5-Anlass-Leiste, DICE-Sammlungen & Mediathek-Kontrastimpuls
 // v13 (Mobbin Web Drop #421): Widescreen-Spotlight >=960px, 48px Quick-Actions, 390px Chrome-Reduktion & viewport-fit=cover
-const CACHE_VERSION = 'v13';
+// v14 (Native-App-Readiness & Mobile-Sheet-Polish): Safe-Area-Tokens inkl. --wl-native-safe-*, Sheet-Safe-Bottom, 48px-Touch-Ziele, scroll-padding-inline & touch-action
+const CACHE_VERSION = 'v14';
 const SHELL_CACHE = `watchlist-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `watchlist-runtime-${CACHE_VERSION}`;
 
