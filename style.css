@@ -2952,6 +2952,28 @@ body.mag-open { overflow: hidden; }
 }
 .undo-bar-btn:hover { background: var(--surface-6); }
 .undo-bar-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.undo-bar-close {
+  flex: none;
+  min-width: 48px;
+  min-height: 48px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 1.15rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.undo-bar-close:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (max-width: 959px) {
+  .undo-bar {
+    bottom: calc(var(--safe-bottom) + 74px);
+  }
+}
 @keyframes undo-bar-in { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @media (prefers-reduced-motion: reduce) { .undo-bar { animation: none; } }
 
@@ -4802,4 +4824,192 @@ body.is-offline {
 .mag-coll-meta {
   font-size: 0.78rem;
   color: var(--text-muted);
+}
+
+/* ============================================
+   Mobbin Mobile Drop #422: Retro/Tiimo Wochen-Streifen & Turo Mobile-Jump-Pill
+   ============================================ */
+
+.week-strip-section {
+  max-width: var(--content-max);
+  margin: 0 auto var(--space-3);
+  padding-inline: max(var(--content-pad), var(--safe-left)) max(var(--content-pad), var(--safe-right));
+}
+.week-strip-section.hidden {
+  display: none;
+}
+.week-strip-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.week-strip-title {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.week-strip-count {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.week-strip-track {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 16px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  padding-bottom: 4px;
+}
+.week-strip-track::-webkit-scrollbar {
+  display: none;
+}
+.week-card {
+  flex: 0 0 112px;
+  min-width: 48px;
+  min-height: 48px;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+.week-card:active {
+  transform: scale(0.96);
+}
+.week-card-media {
+  position: relative;
+  width: 112px;
+  height: 76px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.week-card-poster {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.week-card-no-poster {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font-size: 1.3rem;
+}
+.week-card-pill {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: rgba(11, 19, 38, 0.85);
+  color: var(--text);
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+.week-card-pill.is-new {
+  background: var(--primary);
+  color: var(--primary-dark);
+}
+.week-card-pill.is-seen {
+  background: var(--surface-5);
+  color: var(--text-dim);
+}
+.week-card-title {
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.week-card-add {
+  align-items: center;
+  justify-content: center;
+  min-height: 76px;
+  height: 76px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--primary-light);
+}
+.week-card-add-plus {
+  font-size: 1.4rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mobile-jump-pill {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + 14px);
+  transform: translateX(-50%);
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 18px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--surface-4);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.14s ease, background 0.16s ease;
+}
+.mobile-jump-pill:active {
+  transform: translateX(-50%) scale(0.96);
+}
+.mobile-jump-pill.hidden {
+  display: none;
+}
+.mobile-jump-pill.is-return {
+  background: var(--primary);
+  color: var(--primary-dark);
+}
+.mobile-jump-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+.mobile-jump-pill.is-return .mobile-jump-dot {
+  display: none;
+}
+@media (min-width: 960px) {
+  .mobile-jump-pill {
+    display: none;
+  }
+}
+@media (max-width: 959px) {
+  .watchlist,
+  .seen-section {
+    padding-bottom: calc(var(--safe-bottom) + 74px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .week-card,
+  .mobile-jump-pill {
+    transition: none;
+  }
 }

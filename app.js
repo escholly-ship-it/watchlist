@@ -271,6 +271,11 @@ const SHORTLIST_MAX = 5;
 // ---- DOM ----
 const $app = document.getElementById('app');
 const $watchlist = document.getElementById('watchlist');
+const $weekStripSection = document.getElementById('weekStripSection');
+const $weekStripTrack = document.getElementById('weekStripTrack');
+const $weekStripCount = document.getElementById('weekStripCount');
+const $mobileJumpPill = document.getElementById('mobileJumpPill');
+const $mobileJumpLabel = document.getElementById('mobileJumpLabel');
 const $shortlistSection = document.getElementById('shortlistSection');
 const $shortlistTrack = document.getElementById('shortlistTrack');
 const $emptyState = document.getElementById('emptyState');
@@ -359,7 +364,7 @@ function closeOverlay(overlayEl, restoreFocus = true){
 }
 
 function setBackgroundInert(on){
-  document.querySelectorAll('#app > header, #app > #pillRow, #app > #discoverView, #app > #liveView, #app > #shortlistSection, #app > #watchlist, #app > #seenSection').forEach(el => { if(on) el.setAttribute('inert',''); else el.removeAttribute('inert'); });
+  document.querySelectorAll('#app > header, #app > #pillRow, #app > #discoverView, #app > #liveView, #app > #weekStripSection, #app > #shortlistSection, #app > #watchlist, #app > #seenSection, #app > #mobileJumpPill').forEach(el => { if(on) el.setAttribute('inert',''); else el.removeAttribute('inert'); });
 }
 
 function focusables(root){
@@ -624,7 +629,13 @@ function showUndoBar(message, onUndo) {
     hideUndoBar();
     onUndo();
   });
-  bar.append(text, btn);
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'undo-bar-close';
+  closeBtn.setAttribute('aria-label', 'Hinweis schließen');
+  closeBtn.textContent = '×';
+  closeBtn.addEventListener('click', hideUndoBar);
+  bar.append(text, btn, closeBtn);
   document.body.appendChild(bar);
   undoBarTimer = setTimeout(hideUndoBar, UNDO_BAR_MS);
 }
@@ -1480,11 +1491,84 @@ function renderWatchlist() {
   }
 
   renderSeenSection(seen);
+  renderWeekStrip();
   updateFilterPill();
   syncOccasionStrip();
   updateViewCounts();
+  updateMobileJumpPill();
   if (activeMainView === 'discover') refreshDiscoverButtonStates();
   if (activeMainView === 'live' || activeMainView === 'primetime') renderLiveView();
+}
+
+// Mobbin #422 M5: Retro/Tiimo horizontaler Wochen-Chronologie-Streifen
+function renderWeekStrip() {
+  if (!$weekStripSection || !$weekStripTrack) return;
+  if (activeMainView !== 'list' || !Array.isArray(items) || items.length < 2) {
+    $weekStripSection.classList.add('hidden');
+    return;
+  }
+  const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const sorted = [...items].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+  const weekItems = sorted.slice(0, 6);
+  $weekStripSection.classList.remove('hidden');
+  if ($weekStripCount) {
+    const recentCount = sorted.filter((i) => (i.addedAt || 0) >= sevenDaysAgo).length;
+    $weekStripCount.textContent = recentCount > 0 ? `${recentCount} neu` : `${items.length} Titel`;
+  }
+  $weekStripTrack.replaceChildren();
+  weekItems.forEach((item) => {
+    const tile = document.createElement('button');
+    tile.type = 'button';
+    tile.className = 'week-card';
+    tile.setAttribute('aria-label', `${item.title} öffnen`);
+    const svc = SERVICES.find((s) => s.id === item.serviceId);
+    const statusLabel = item.watched ? 'Gesehen' : ((item.addedAt || 0) >= sevenDaysAgo ? 'Neu' : (svc ? svc.name : 'Offen'));
+    const statusClass = item.watched ? ' is-seen' : ((item.addedAt || 0) >= sevenDaysAgo ? ' is-new' : '');
+    tile.innerHTML = `
+      <div class="week-card-media">
+        ${item.poster
+          ? `<img class="week-card-poster" src="${tmdbPoster(item.poster, 'w185')}" alt="" loading="lazy">`
+          : `<div class="week-card-no-poster">🎬</div>`
+        }
+        <span class="week-card-pill${statusClass}">${esc(statusLabel)}</span>
+      </div>
+      <span class="week-card-title">${esc(item.title)}</span>
+    `;
+    tile.addEventListener('click', () => openDetail(item));
+    $weekStripTrack.appendChild(tile);
+  });
+  const addTile = document.createElement('button');
+  addTile.type = 'button';
+  addTile.className = 'week-card week-card-add';
+  addTile.setAttribute('aria-label', 'Neuen Titel hinzufügen');
+  addTile.innerHTML = `
+    <span class="week-card-add-plus" aria-hidden="true">+</span>
+    <span class="week-card-title">Hinzufügen</span>
+  `;
+  addTile.addEventListener('click', () => {
+    const $add = document.getElementById('btnAdd');
+    if ($add) $add.click();
+  });
+  $weekStripTrack.appendChild(addTile);
+}
+
+// Mobbin #422 M3: Turo/Instagram schwebende Daumen-Schnell-Sprung-Pill mobil
+function updateMobileJumpPill() {
+  if (!$mobileJumpPill || !$mobileJumpLabel) return;
+  if (!SYNC_ENABLED) {
+    $mobileJumpPill.classList.add('hidden');
+    return;
+  }
+  $mobileJumpPill.classList.remove('hidden');
+  if (activeMainView === 'live' || activeMainView === 'primetime') {
+    $mobileJumpLabel.textContent = 'Zur Liste';
+    $mobileJumpPill.classList.add('is-return');
+    $mobileJumpPill.setAttribute('aria-label', 'Zurück zu Meine Liste');
+  } else {
+    $mobileJumpLabel.textContent = 'Live · 20:15';
+    $mobileJumpPill.classList.remove('is-return');
+    $mobileJumpPill.setAttribute('aria-label', 'Schnell zu Live & 20:15 wechseln');
+  }
 }
 
 // WL-23: Gesehen-Sektion — Leiste immer (ab 1 Titel), Raster nur aufgeklappt.
@@ -1520,8 +1604,14 @@ function updateFilterPill() {
 function toggleCardShortlist(item) {
   if (!item || item.watched) return;
   if (isOnShortlist(item.id)) {
+    const prevSlot = item.shortlist;
     removeFromShortlist(item.id);
-    showAutoAddToast(`„${item.title}" von Shortlist entfernt`, 'info');
+    showUndoBar(`„${item.title}" von Shortlist entfernt`, () => {
+      restoreShortlistSlot(item, prevSlot);
+      saveItems();
+      renderShortlist();
+      renderWatchlist();
+    });
   } else {
     if (!addToShortlist(item.id)) {
       showAutoAddToast(`Shortlist ist voll (max ${SHORTLIST_MAX})`, 'info');
@@ -2234,6 +2324,15 @@ function bindEvents() {
   if ($tabDiscover) $tabDiscover.addEventListener('click', () => switchMainView('discover'));
   if ($tabLiveNow) $tabLiveNow.addEventListener('click', () => switchMainView('live'));
   if ($tabLivePrime) $tabLivePrime.addEventListener('click', () => switchMainView('primetime'));
+  if ($mobileJumpPill) {
+    $mobileJumpPill.addEventListener('click', () => {
+      if (activeMainView === 'live' || activeMainView === 'primetime') {
+        switchMainView('list');
+      } else {
+        switchMainView('live');
+      }
+    });
+  }
   document.getElementById('magazineModalClose').addEventListener('click', () => closeMagazineModal());
   $magazineModal.addEventListener('click', (e) => {
     if (e.target === $magazineModal) { closeMagazineModal(); return; }
@@ -3017,6 +3116,8 @@ function switchMainView(view) {
   if ($liveView) $liveView.classList.toggle('hidden', next !== 'live' && next !== 'primetime');
   const $occStrip = document.getElementById('occasionStrip');
   if ($occStrip) $occStrip.classList.toggle('hidden', next !== 'list');
+  renderWeekStrip();
+  updateMobileJumpPill();
 
   if (next === 'discover') {
     renderDiscoverView();
