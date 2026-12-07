@@ -161,6 +161,15 @@
     <!-- Live-TV & 20:15 Ansicht (V1 · Eigene Rubrik-Tabs statt Misch-Schiene) -->
     <section class="live-view hidden" id="liveView" aria-label="Live-TV und 20:15 Programm"></section>
 
+    <!-- Retro/Tiimo Wochen-Chronologie-Streifen (Mobbin #422 M5) -->
+    <section class="week-strip-section hidden" id="weekStripSection" aria-label="Diese Woche im Blick">
+      <div class="week-strip-head">
+        <h2 class="week-strip-title">Diese Woche im Blick</h2>
+        <span class="week-strip-count" id="weekStripCount"></span>
+      </div>
+      <div class="week-strip-track" id="weekStripTrack"></div>
+    </section>
+
     <!-- Shortlist -->
     <section class="shortlist-section hidden" id="shortlistSection">
       <h2 class="shortlist-title">Shortlist</h2>
@@ -337,6 +346,11 @@
         <button class="mag-add-btn" id="magazineAddBtn">+ Auf die Watchlist</button>
       </div>
     </div>
+    <!-- Turo/Instagram Mobile Floating Quick-Jump Pill (Mobbin #422 M3) -->
+    <button class="mobile-jump-pill hidden" id="mobileJumpPill" type="button">
+      <span class="mobile-jump-dot" aria-hidden="true"></span>
+      <span id="mobileJumpLabel">Live &amp; 20:15</span>
+    </button>
   </div>
 
   <script src="sync-merge.js"></script>
