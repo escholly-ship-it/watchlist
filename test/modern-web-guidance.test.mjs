@@ -161,7 +161,7 @@ function loadAppContext() {
   return ctx;
 }
 
-test('Statischer Modern-Web-Guidance-Vertrag: replaceChildren(), IME-Schutz, sibling-index() mit Fallback und sw.js v16', () => {
+test('Statischer Modern-Web-Guidance-Vertrag: replaceChildren(), IME-Schutz, sibling-index() mit Fallback und sw.js v17', () => {
   assert.doesNotMatch(APP_SRC, /\.innerHTML\s*=\s*['"]['"]/);
   const replaceMatches = APP_SRC.match(/\.replaceChildren\(\)/g) || [];
   assert.equal(replaceMatches.length, 7, `Erwartet 7 .replaceChildren()-Stellen in app.js, gefunden: ${replaceMatches.length}`);
@@ -188,7 +188,7 @@ test('Statischer Modern-Web-Guidance-Vertrag: replaceChildren(), IME-Schutz, sib
   const withoutSupportsNot = cssClean.replace(supportsFallback[0], '');
   assert.doesNotMatch(withoutSupportsNot, /\.card:nth-child\(/, 'Keine ungeschuetzten .card:nth-child-Regeln ausserhalb @supports not');
 
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v16';/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v17';/);
 });
 
 test('IME-Schutz im Sync-Key-Input ignoriert Enter waehrend Komposition (isComposing / keyCode 229)', () => {

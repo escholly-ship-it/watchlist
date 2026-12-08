@@ -3587,6 +3587,24 @@ body.is-offline {
   color: var(--primary-dark, #001a40);
 }
 
+.live-sky-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: 10px;
+  background: rgba(77, 142, 255, 0.16);
+  color: #adc6ff;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .live-sec-btn {
   flex-shrink: 0;
   min-width: 36px;

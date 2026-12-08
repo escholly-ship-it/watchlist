@@ -16,7 +16,7 @@ test('Mobbin #422: Wochen-Streifen, Undo-Close und Mobile-Jump-Pill sind in HTML
   assert.match(HTML_SRC, /id="weekStripSection"/);
   assert.match(HTML_SRC, /id="weekStripTrack"/);
   assert.match(HTML_SRC, /id="mobileJumpPill"/);
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v16';/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v17';/);
 
   assert.match(CSS_SRC, /\.week-strip-track\s*\{[^}]*scroll-snap-type:\s*x mandatory;[^}]*scroll-padding-inline:\s*16px;/s);
   assert.match(CSS_SRC, /\.mobile-jump-pill\s*\{[^}]*min-width:\s*48px;[^}]*min-height:\s*48px;/s);

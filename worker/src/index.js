@@ -2051,9 +2051,9 @@ const LIVE_TV_BROWSER_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Appl
 const LIVE_TV_CURATED_CHANNELS = [
   { channel: 'Das Erste', aliases: ['das erste', 'ard', 'das erste hd'], shortChannel: 'DAS ERSTE', slug: 'das-erste,ARD.html', track: 'sat', trackLabel: 'SAT HD', badge: 'ARD', webUrl: 'https://www.ardmediathek.de/live/Y3JpZDovL2Rhc2Vyc3RlLmRlL2xpdmUvY2xpcC9hYmNhMDdhMy0zNDc2LTQ4NTEtYjE2Mi1mZGU4ZjY0NmQ0YzQ', mediathekServiceId: 'ard', kind: 'general' },
   { channel: 'ZDF', aliases: ['zdf', 'zdf hd'], shortChannel: 'ZDF HD', slug: 'zdf,ZDF.html', track: 'sat', trackLabel: 'SAT HD', badge: 'ZDF', webUrl: 'https://www.zdf.de/live-tv', mediathekServiceId: 'zdf', kind: 'general' },
-  { channel: 'RTL', aliases: ['rtl', 'rtl hd'], shortChannel: 'RTL HD', slug: 'rtl,RTL.html', track: 'magenta', trackLabel: 'MAGENTA HD', badge: 'RTL+', webUrl: 'https://plus.rtl.de/rtl/live', mediathekServiceId: 'rtl', kind: 'general' },
-  { channel: 'Sat.1', aliases: ['sat.1', 'sat1', 'sat 1', 'sat.1 hd'], shortChannel: 'SAT.1 HD', slug: 'sat1,SAT1.html', track: 'magenta', trackLabel: 'MAGENTA HD', badge: 'JOYN', webUrl: 'https://www.joyn.de/play/live-tv?channel_id=139', mediathekServiceId: 'joyn', kind: 'general' },
-  { channel: 'ProSieben', aliases: ['prosieben', 'pro7', 'prosieben hd'], shortChannel: 'PROSIEBEN', slug: 'prosieben,PRO7.html', track: 'magenta', trackLabel: 'MAGENTA HD', badge: 'JOYN', webUrl: 'https://www.joyn.de/play/live-tv?channel_id=138', mediathekServiceId: 'joyn', kind: 'general' },
+  { channel: 'RTL', aliases: ['rtl', 'rtl hd'], shortChannel: 'RTL HD', slug: 'rtl,RTL.html', track: 'sky', trackLabel: 'SKY · HDMI 3', badge: 'SKY', webUrl: '', mediathekServiceId: 'sky', kind: 'general' },
+  { channel: 'Sat.1', aliases: ['sat.1', 'sat1', 'sat 1', 'sat.1 hd'], shortChannel: 'SAT.1 HD', slug: 'sat1,SAT1.html', track: 'magenta', trackLabel: 'JOYN HD', badge: 'JOYN', webUrl: 'https://www.joyn.de/play/live-tv?channel_id=139', mediathekServiceId: 'joyn', kind: 'general' },
+  { channel: 'ProSieben', aliases: ['prosieben', 'pro7', 'prosieben hd'], shortChannel: 'PROSIEBEN', slug: 'prosieben,PRO7.html', track: 'magenta', trackLabel: 'JOYN HD', badge: 'JOYN', webUrl: 'https://www.joyn.de/play/live-tv?channel_id=138', mediathekServiceId: 'joyn', kind: 'general' },
 ];
 
 const LIVE_TV_CHANNEL_BY_ALIAS = new Map();
@@ -2318,7 +2318,7 @@ async function enrichLiveHighlights(candidates, env) {
   let enriched = 0;
   for (const item of candidates) {
     if (enriched >= LIVE_TV_TMDB_MAX || tmdbCalls >= TMDB_CALL_CEILING) break;
-    if (!item || !item.title || item.slot === 'sport' || item.track === 'sky') continue;
+    if (!item || !item.title || item.slot === 'sport') continue;
     if (LIVE_TV_NON_TMDB_RE.test(item.title)) continue;
     const normTitle = item.title.replace(/\s*\([^)]*\)\s*$/g, '').trim();
     const key = normTitle.toLowerCase();
@@ -2443,11 +2443,11 @@ async function handleLiveTv(env, url) {
   const enrichTargets = [...primetimeMerged, ...nowMerged];
   await enrichLiveHighlights(enrichTargets, env);
 
-  // Curated mixed spotlight across Sat & Magenta
+  // Curated mixed spotlight across Sat, Sky (RTL) & Joyn
   const spotlight = dedupeLiveItems([
     ...primetimeMerged.filter((x) => x.track === 'sat').slice(0, 2),
     ...nowMerged.filter((x) => x.track === 'sat').slice(0, 2),
-    ...primetimeMerged.filter((x) => x.track === 'magenta').slice(0, 2),
+    ...primetimeMerged.filter((x) => x.track === 'sky' || x.track === 'magenta').slice(0, 2),
     ...primetimeMerged,
     ...nowMerged,
   ]).slice(0, 10);
