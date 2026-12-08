@@ -238,11 +238,13 @@ test('GET /live-tv filtert strikt die 5 Direkt-Stream-Sender ohne Sky, ueberspri
   assert.equal(ardPrime.title, 'Die Kanzlei');
   assert.equal(ardPrime.tmdbId, 555);
   assert.equal(rtlPrime.title, 'Wer wird Millionär?');
-  assert.equal(rtlPrime.track, 'magenta');
+  assert.equal(rtlPrime.track, 'sky');
+  assert.equal(rtlPrime.badge, 'SKY');
+  assert.equal(rtlPrime.mediathekServiceId, 'sky');
 
   // Sky Sport, Sky Cinema, Arte, VOX und Kinowelt TV sind komplett ausgeschlossen; sport: [] bleibt kompatibel
   assert.deepEqual(body1.sport, []);
-  assert.equal(allItems.some((x) => /arte|vox|kinowelt|sky/i.test(x.channel)), false);
+  assert.equal(allItems.some((x) => /arte|vox|kinowelt|sky sport|sky cinema/i.test(x.channel)), false);
   assert.equal(fetched.some((u) => u.includes('openligadb')), false);
   assert.ok(kv.has('live_tv:v3'));
 

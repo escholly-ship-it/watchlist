@@ -2368,6 +2368,16 @@ function bindEvents() {
         renderLiveView();
         return;
       }
+      const skyCta = e.target.closest('a[data-sky-copy]');
+      if (skyCta) {
+        const title = skyCta.getAttribute('data-sky-copy') || '';
+        if (title) copyTextToClipboard(title);
+        showAutoAddToast(
+          title ? `„${title}" kopiert — in Sky Go einfügen (⌘V)` : 'Sky Go wird geöffnet…',
+          'info',
+        );
+        return;
+      }
       const actBtn = e.target.closest('[data-live-act][data-live-id]');
       if (actBtn) handleLiveCardEvent(actBtn.dataset.liveAct, actBtn.dataset.liveId);
     });
@@ -2506,17 +2516,18 @@ function bindEvents() {
   });
 }
 
-// ---- V1 Live-TV & 20:15 Programm (Getrennte Tabs: Live | 20:15 · ARD & ZDF | RTL+ & Joyn) ----
+// ---- V1 Live-TV & 20:15 Programm (Getrennte Tabs: Live | 20:15 · ARD & ZDF | Sky & Joyn) ----
 const LIVE_TV_URL = `${WORKER_BASE}/live-tv`;
 let liveTvData = null;
 let liveTvFetching = false;
-let activeLiveTrackFilter = 'all'; // 'all' | 'sat' | 'magenta'
+let activeLiveTrackFilter = 'all'; // 'all' | 'sat' | 'private'
 const liveTvIndex = new Map();
 const LIVE_NON_TMDB_RE = /\b(tagesschau|heute\b|wetter|mittagsmagazin|morgenmagazin|nachtmagazin|punkt\s*12|brisant|hallo deutschland|bundesliga|2\.\s*bundesliga|tennis|formel\s*[12]|f1\b|grand prix|doppelpass|sportstudio|nachrichten|teletext|börse|boerse|sky sport|premier league|champions league|europa league|dfb-pokal|länderspiel|laenderspiel|wm-quali|em-quali|atp\b|wta\b|nfl\b|nhl\b|darts|tv total|wer wird millionär|wer weiss denn sowas|wer weiß denn sowas|bauer sucht frau|galileo|newstime|exclusiv|explosiv|zdf magazin|heute-show|maischberger|markus lanz|maybrit illner|hart aber fair|arenal)\b/i;
 
-// 5 Echt-Live-Sender (Direkt-Streams): ARD, ZDF · RTL, Sat.1, ProSieben
+// 5 Echt-Live-Sender: ARD, ZDF (Sat) · RTL (Sky Stream / Sky Go) · Sat.1, ProSieben (Joyn)
 const LIVE_SAT_ALLOW = new Set(['das erste', 'ard', 'zdf']);
-const LIVE_MAGENTA_ALLOW = new Set(['rtl', 'sat 1', 'sat1', 'prosieben', 'pro7']);
+const LIVE_SKY_ALLOW = new Set(['rtl']);
+const LIVE_MAGENTA_ALLOW = new Set(['sat 1', 'sat1', 'prosieben', 'pro7']);
 
 function normalizeLiveChannelName(str) {
   return String(str || '')
@@ -2536,6 +2547,9 @@ function resolveReceivableTrack(it) {
   const norm = normalizeLiveChannelName(raw) || normalizeLiveChannelName(it.shortChannel);
   if (LIVE_SAT_ALLOW.has(norm) || LIVE_SAT_ALLOW.has(clean)) {
     return 'sat';
+  }
+  if (LIVE_SKY_ALLOW.has(norm) || LIVE_SKY_ALLOW.has(clean)) {
+    return 'sky';
   }
   if (LIVE_MAGENTA_ALLOW.has(norm) || LIVE_MAGENTA_ALLOW.has(clean)) {
     return 'magenta';
@@ -2634,8 +2648,8 @@ function normalizeLiveItemTrack(it) {
   const resolved = resolveReceivableTrack(it);
   if (!resolved) return null;
   if (it.track === resolved) return it;
-  const trackLabel = resolved === 'magenta' ? 'MAGENTA HD' : 'SAT HD';
-  const badge = resolved === 'magenta' ? 'MAGENTA' : 'SAT';
+  const trackLabel = resolved === 'sky' ? 'SKY · HDMI 3' : (resolved === 'magenta' ? 'JOYN HD' : 'SAT HD');
+  const badge = resolved === 'sky' ? 'SKY' : (resolved === 'magenta' ? 'JOYN' : 'SAT');
   return { ...it, track: resolved, trackLabel, badge };
 }
 
@@ -2686,7 +2700,15 @@ function resolveLiveWebTarget(it) {
     return { track: 'sat', url: 'https://www.zdf.de/live-tv', label: '▶ ZDF Live ↗', badge: 'ZDF', fallbackTag: 'ZDF Live-TV' };
   }
   if (ch === 'rtl') {
-    return { track: 'magenta', url: 'https://plus.rtl.de/rtl/live', label: '▶ RTL+ Live ↗', badge: 'RTL+', fallbackTag: 'RTL+ Live' };
+    const mac = isMacDesktop();
+    return {
+      track: 'sky',
+      url: mac ? 'skygo://' : '',
+      skyCopyTitle: 'RTL',
+      label: mac ? '▶ RTL HD (Sky Go) ↗' : '',
+      badge: 'SKY',
+      fallbackTag: 'RTL HD · Sky Stream / Sky Go',
+    };
   }
   if (ch === 'sat.1' || ch === 'sat 1' || ch === 'sat1') {
     return { track: 'magenta', url: 'https://www.joyn.de/play/live-tv?channel_id=139', label: '▶ Sat.1 Live (Joyn) ↗', badge: 'JOYN', fallbackTag: 'Joyn Live (Free)' };
@@ -2694,12 +2716,23 @@ function resolveLiveWebTarget(it) {
   if (ch === 'prosieben' || ch === 'pro7') {
     return { track: 'magenta', url: 'https://www.joyn.de/play/live-tv?channel_id=138', label: '▶ ProSieben Live (Joyn) ↗', badge: 'JOYN', fallbackTag: 'Joyn Live (Free)' };
   }
+  if (track === 'sky') {
+    const mac = isMacDesktop();
+    return {
+      track: 'sky',
+      url: mac ? 'skygo://' : '',
+      skyCopyTitle: it?.channel || 'RTL',
+      label: mac ? '▶ Sky Go öffnen ↗' : '',
+      badge: 'SKY',
+      fallbackTag: 'Sky Stream / Sky Go',
+    };
+  }
   return {
     track,
-    url: it?.webUrl || (track === 'magenta' ? 'https://plus.rtl.de/rtl/live' : ARD_DAS_ERSTE_LIVE_URL),
+    url: it?.webUrl || (track === 'magenta' ? 'https://www.joyn.de/play/live-tv' : ARD_DAS_ERSTE_LIVE_URL),
     label: 'Livestream ↗',
-    badge: track === 'magenta' ? 'RTL+' : 'SAT',
-    fallbackTag: track === 'magenta' ? 'RTL+ / Joyn' : 'Satellit · Free-TV HD',
+    badge: track === 'magenta' ? 'JOYN' : 'SAT',
+    fallbackTag: track === 'magenta' ? 'Joyn Live (Free)' : 'Satellit · Free-TV HD',
   };
 }
 
@@ -2753,10 +2786,16 @@ function liveStreamButtonLabel(it) {
 
 function renderLiveOpenAnchorHtml(it, { secBtn = false, ariaLabel = '' } = {}) {
   const target = resolveLiveWebTarget(it);
+  if (!target.url) return '';
   const track = target.track || 'sat';
-  const trackCls = track === 'magenta' ? ' track-magenta' : '';
+  const trackCls = track === 'sky' ? ' track-sky' : (track === 'magenta' ? ' track-magenta' : '');
   const cls = secBtn ? 'live-sec-btn' : `live-cta-btn${trackCls}`;
   const label = secBtn ? `${target.badge} ↗` : target.label;
+  if (target.url === 'skygo://') {
+    const copyTitle = target.skyCopyTitle || 'RTL';
+    const aria = ariaLabel || `${it.channel || 'RTL'} in Sky Go öffnen (kopiert Sendername)`;
+    return `<a class="${cls}" href="skygo://" data-sky-copy="${escAttr(copyTitle)}" aria-label="${escAttr(aria)}">${esc(label)}</a>`;
+  }
   const aria = ariaLabel || `${it.channel || 'Sender'} direkt im Browser öffnen`;
   return `<a class="${cls}" href="${escAttr(target.url)}" target="_blank" rel="noopener" aria-label="${escAttr(aria)}">${esc(label)}</a>`;
 }
@@ -2798,12 +2837,13 @@ function renderLiveCardHtml(it, { viewMode = 'live', nowMin = 0, primetimeTunabl
   const chFallbackTag = webTarget.fallbackTag || 'Satellit · Free-TV HD';
 
   let actionsHtml = '';
+  const openAnchorHtml = renderLiveOpenAnchorHtml(it);
   if (viewMode === 'primetime' && !primetimeTunable) {
     const primaryBtn = matchedItem
       ? `<button class="live-cta-btn is-primary" type="button" data-live-act="detail" data-live-id="${escAttr(it.id)}">★ Watchlist</button>`
       : (allowAdd
         ? `<button class="live-cta-btn is-primary" type="button" data-live-act="add" data-live-id="${escAttr(it.id)}">+ Merkliste</button>`
-        : renderLiveOpenAnchorHtml(it));
+        : (openAnchorHtml || '<span class="live-sky-hint">📺 Sky Stream / Sky Go</span>'));
     const trailerBtn = allowTrailer
       ? `<button class="live-sec-btn" type="button" data-live-act="trailer" data-live-id="${escAttr(it.id)}" aria-label="Trailer zu ${escAttr(it.title)} ansehen">▶ Trailer</button>`
       : '';
@@ -2812,13 +2852,14 @@ function renderLiveCardHtml(it, { viewMode = 'live', nowMin = 0, primetimeTunabl
       : '';
     actionsHtml = `<div class="live-card-actions">${primaryBtn}${trailerBtn}${senderBtn}</div>`;
   } else {
+    const primaryAction = openAnchorHtml || '<span class="live-sky-hint">📺 Sky Stream / Sky Go</span>';
     const trailerBtn = allowTrailer
       ? `<button class="live-sec-btn" type="button" data-live-act="trailer" data-live-id="${escAttr(it.id)}" aria-label="Trailer zu ${escAttr(it.title)} ansehen">▶ Trailer</button>`
       : '';
     const listBtn = allowAdd
       ? `<button class="live-sec-btn${matchedItem ? ' on-list' : ''}" type="button" data-live-act="${matchedItem ? 'detail' : 'add'}" data-live-id="${escAttr(it.id)}" aria-label="${matchedItem ? escAttr(it.title + ' auf Watchlist ansehen') : escAttr(it.title + ' auf Watchlist setzen')}">${matchedItem ? '✓ Liste' : '+'}</button>`
       : '';
-    actionsHtml = `<div class="live-card-actions">${renderLiveOpenAnchorHtml(it)}${trailerBtn}${listBtn}</div>`;
+    actionsHtml = `<div class="live-card-actions">${primaryAction}${trailerBtn}${listBtn}</div>`;
   }
 
   return `
@@ -2864,7 +2905,7 @@ function renderLiveView(nowDate = new Date()) {
             ${viewMode === 'live' ? '<span class="live-pulse-dot" aria-hidden="true"></span>' : ''}
             <h2 class="live-view-title">${viewMode === 'live' ? 'Jetzt live im TV' : 'Heute ab 20:15 Uhr'}</h2>
           </div>
-          <span class="live-view-sub">${liveTvFetching ? 'Programm wird geladen…' : 'Direkt-Streams: ARD & ZDF · RTL+ & Joyn'}</span>
+          <span class="live-view-sub">${liveTvFetching ? 'Programm wird geladen…' : 'Direkt-Streams & Sky: ARD & ZDF · Sky (RTL) & Joyn'}</span>
         </div>
         <button class="live-view-refresh" type="button" data-live-refresh="1"${liveTvFetching ? ' disabled' : ''}>↻ Aktualisieren</button>
       </div>
@@ -2877,22 +2918,26 @@ function renderLiveView(nowDate = new Date()) {
     : buildPrimetimeItems(liveTvData, nowDate);
 
   const satCnt = baseList.filter((x) => x.track === 'sat').length;
-  const magCnt = baseList.filter((x) => x.track === 'magenta').length;
+  const privCnt = baseList.filter((x) => x.track === 'sky' || x.track === 'magenta').length;
 
-  const trackFilter = (activeLiveTrackFilter === 'sat' || activeLiveTrackFilter === 'magenta') ? activeLiveTrackFilter : 'all';
-  const filtered = trackFilter === 'all' ? baseList : baseList.filter((x) => x.track === trackFilter);
+  const trackFilter = (activeLiveTrackFilter === 'sat' || activeLiveTrackFilter === 'private') ? activeLiveTrackFilter : 'all';
+  const filtered = trackFilter === 'all'
+    ? baseList
+    : (trackFilter === 'sat'
+      ? baseList.filter((x) => x.track === 'sat')
+      : baseList.filter((x) => x.track === 'sky' || x.track === 'magenta'));
   const matchCount = filtered.filter((x) => isLiveItemOnWatchlist(x)).length;
 
   const headingTitle = viewMode === 'live' ? 'Jetzt live im TV' : 'Heute ab 20:15 Uhr';
   const baseSub = viewMode === 'live'
-    ? 'Laufende Sendungen · ARD & ZDF · RTL+ & Joyn'
-    : (primetimeTunable ? 'Abendprogramm läuft — direkt einschalten oder vormerken' : 'Abendprogramm — Direkt-Streams & Highlights ab 20:15 Uhr');
+    ? 'Laufende Sendungen · ARD & ZDF · Sky (RTL) & Joyn'
+    : (primetimeTunable ? 'Abendprogramm läuft — direkt einschalten oder vormerken' : 'Abendprogramm — Direkt-Streams & Sky ab 20:15 Uhr');
   const subText = matchCount > 0 ? `${matchCount}× auf deiner Watchlist · ${baseSub}` : baseSub;
 
   const filterChips = [
     { id: 'all', label: `Alle (${baseList.length})` },
     { id: 'sat', label: `ARD & ZDF (${satCnt})` },
-    { id: 'magenta', label: `RTL+ & Joyn (${magCnt})` },
+    { id: 'private', label: `Sky & Joyn (${privCnt})` },
   ].map((c) => {
     const isAct = trackFilter === c.id;
     return `<button class="filter-chip${isAct ? ' active' : ''}" type="button" data-live-track="${c.id}" aria-pressed="${String(isAct)}">${esc(c.label)}</button>`;
@@ -2920,6 +2965,17 @@ function renderLiveView(nowDate = new Date()) {
 function handleLivePrimaryAction(item) {
   if (!item) return;
   const target = resolveLiveWebTarget(item);
+  if (target.url === 'skygo://') {
+    const copyVal = target.skyCopyTitle || 'RTL';
+    copyTextToClipboard(copyVal);
+    showAutoAddToast(`„${copyVal}" kopiert — in Sky Go einfügen (⌘V)`, 'info');
+    window.open('skygo://', '_self');
+    return;
+  }
+  if (!target.url) {
+    showAutoAddToast('RTL HD läuft über Sky Stream (TV) bzw. die Sky Go App.', 'info');
+    return;
+  }
   window.open(target.url || item.webUrl, '_blank', 'noopener,noreferrer');
 }
 

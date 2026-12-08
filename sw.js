@@ -16,7 +16,8 @@
 // v14 (Native-App-Readiness & Mobile-Sheet-Polish): Safe-Area-Tokens inkl. --wl-native-safe-*, Sheet-Safe-Bottom, 48px-Touch-Ziele, scroll-padding-inline & touch-action
 // v15 (Modern-Web-Guidance Teil A): IME-Schutz bei Sync-Key-Enter, parserfreies replaceChildren() & sibling-index()-Stagger mit @supports-Fallback
 // v16 (Mobbin Mobile Drop #422): Retro/Tiimo Wochen-Streifen, Avec Undo-Quittung & Turo Mobile-Jump-Pill
-const CACHE_VERSION = 'v16';
+// v17 (MagentaTV/RTL+ Kuendigung): RTL HD via Sky Stream/Sky Go, Joyn fuer Sat.1/ProSieben
+const CACHE_VERSION = 'v17';
 const SHELL_CACHE = `watchlist-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `watchlist-runtime-${CACHE_VERSION}`;
 

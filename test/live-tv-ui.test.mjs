@@ -177,7 +177,7 @@ function loadAppContext({ platform = 'MacIntel', maxTouchPoints = 0 } = {}) {
   return context;
 }
 
-test('index.html, style.css und sw.js enthalten V1 4-Tab-Navigation und #liveView (v16-Cache)', () => {
+test('index.html, style.css und sw.js enthalten V1 4-Tab-Navigation und #liveView (v17-Cache)', () => {
   assert.match(HTML_SRC, /id="tabList"/);
   assert.match(HTML_SRC, /id="tabDiscover"/);
   assert.match(HTML_SRC, /id="tabLiveNow"/);
@@ -188,7 +188,7 @@ test('index.html, style.css und sw.js enthalten V1 4-Tab-Navigation und #liveVie
   assert.match(CSS_SRC, /\.live-view/);
   assert.match(CSS_SRC, /#app\.view-live #watchlist/);
   assert.match(CSS_SRC, /#app\.view-primetime #watchlist/);
-  assert.match(SW_SRC, /CACHE_VERSION = 'v16'/);
+  assert.match(SW_SRC, /CACHE_VERSION = 'v17'/);
 });
 
 test('buildLiveNowItems und buildPrimetimeItems filtern Sky raus, pinnen ARD #1 + ZDF #2 vor RTL/Sat.1/ProSieben und verlinken Direkt-Streams', () => {
@@ -430,7 +430,7 @@ test('buildLiveNowItems und buildPrimetimeItems filtern Sky raus, pinnen ARD #1 
   assert.equal(ctx._getEl('tabLiveCount').textContent, String(nowItems.length));
   assert.equal(ctx._getEl('tabPrimeCount').textContent, String(primeItems.length));
 
-  // macOS Desktop: echte Direkt-Links (ARD CRID, ZDF, RTL+, Joyn) ohne Sky Sport oder skygo:// in BEIDEN Live-Tabs
+  // macOS Desktop: echte Direkt-Links (ARD CRID, ZDF, Joyn) + RTL via skygo:// ohne Sky Sport oder plus.rtl.de in BEIDEN Live-Tabs
   ctx.switchMainView('primetime');
   ctx.renderLiveView(berlin1440);
   const primeHtml = ctx._getEl('liveView').innerHTML;
@@ -441,10 +441,10 @@ test('buildLiveNowItems und buildPrimetimeItems filtern Sky raus, pinnen ARD #1 
   assert.match(primeHtml, /▶ Trailer/);
   assert.match(primeHtml, /href="https:\/\/www\.ardmediathek\.de\/live\/Y3JpZDovL2Rhc2Vyc3Rl/);
   assert.match(primeHtml, /href="https:\/\/www\.zdf\.de\/live-tv"/);
-  assert.match(primeHtml, /href="https:\/\/plus\.rtl\.de\/rtl\/live"[^>]*>▶ RTL\+ Live ↗<\/a>/);
+  assert.match(primeHtml, /href="skygo:\/\/" data-sky-copy="RTL"[^>]*>▶ RTL HD \(Sky Go\) ↗<\/a>/);
   assert.match(primeHtml, /href="https:\/\/www\.joyn\.de\/play\/live-tv\?channel_id=139"[^>]*>JOYN ↗<\/a>/);
   assert.doesNotMatch(primeHtml, /Sky Sport/);
-  assert.doesNotMatch(primeHtml, /skygo:\/\//);
+  assert.doesNotMatch(primeHtml, /plus\.rtl\.de/);
 
   ctx.switchMainView('live');
   ctx.renderLiveView(berlin1440);
@@ -452,14 +452,14 @@ test('buildLiveNowItems und buildPrimetimeItems filtern Sky raus, pinnen ARD #1 
   assert.equal(ctx._getEl('app').classList.contains('view-live'), true);
   assert.match(liveHtml, /Jetzt live im TV/);
   assert.doesNotMatch(liveHtml, /Sky Sport/);
-  assert.doesNotMatch(liveHtml, /skygo:\/\//);
+  assert.doesNotMatch(liveHtml, /plus\.rtl\.de/);
   assert.match(liveHtml, /href="https:\/\/www\.ardmediathek\.de\/live\/Y3JpZDovL2Rhc2Vyc3Rl[^>]*>▶ Das Erste Live ↗<\/a>/);
   assert.match(liveHtml, /href="https:\/\/www\.zdf\.de\/live-tv"[^>]*>▶ ZDF Live ↗<\/a>/);
   assert.match(liveHtml, /href="https:\/\/www\.joyn\.de\/play\/live-tv\?channel_id=138"[^>]*>▶ ProSieben Live \(Joyn\) ↗<\/a>/);
 
-  // Spur-Filter hat genau Alle, ARD & ZDF sowie RTL+ & Joyn (ohne Sky Sport)
+  // Spur-Filter hat genau Alle, ARD & ZDF sowie Sky & Joyn (ohne Sky Sport)
   assert.match(liveHtml, /ARD &amp; ZDF/);
-  assert.match(liveHtml, /RTL\+ &amp; Joyn/);
+  assert.match(liveHtml, /Sky &amp; Joyn/);
   assert.doesNotMatch(liveHtml, /data-live-track="sky"/);
   vm.runInContext(`activeLiveTrackFilter = 'sat'; renderLiveView(new Date('2026-11-17T13:40:00Z'));`, ctx);
   assert.doesNotMatch(ctx._getEl('liveView').innerHTML, /ProSieben/);
@@ -470,19 +470,27 @@ test('buildLiveNowItems und buildPrimetimeItems filtern Sky raus, pinnen ARD #1 
   assert.match(ctx._getEl('liveView').innerHTML, /Wer weiß denn sowas\?/);
   assert.match(ctx._getEl('liveView').innerHTML, /taff/);
 
-  // iPhone/iOS zeigt ebenfalls nur Direkt-Streams ohne Sky Sport
+  // iPhone/iOS zeigt weder Sky Sport noch plus.rtl.de oder skygo://, sondern den Sky-Hinweis fuer RTL
   const iosCtx = loadAppContext({ platform: 'iPhone', maxTouchPoints: 5 });
-  vm.runInContext(`liveTvData = ${JSON.stringify(sampleLive)}; switchMainView('live'); renderLiveView(new Date('2026-11-17T13:40:00Z'));`, iosCtx);
+  vm.runInContext(`liveTvData = ${JSON.stringify(sampleLive)}; switchMainView('primetime'); renderLiveView(new Date('2026-11-17T13:40:00Z'));`, iosCtx);
+  const iosPrimeHtml = iosCtx._getEl('liveView').innerHTML;
+  assert.doesNotMatch(iosPrimeHtml, /Sky Sport/);
+  assert.doesNotMatch(iosPrimeHtml, /href="skygo:\/\/"/);
+  assert.doesNotMatch(iosPrimeHtml, /plus\.rtl\.de/);
+  assert.match(iosPrimeHtml, /Sky Stream \/ Sky Go/);
+
+  vm.runInContext(`switchMainView('live'); renderLiveView(new Date('2026-11-17T13:40:00Z'));`, iosCtx);
   const iosHtml = iosCtx._getEl('liveView').innerHTML;
   assert.doesNotMatch(iosHtml, /Sky Sport/);
   assert.doesNotMatch(iosHtml, /href="skygo:\/\/"/);
+  assert.doesNotMatch(iosHtml, /plus\.rtl\.de/);
   assert.match(iosHtml, /https:\/\/www\.joyn\.de\/play\/live-tv\?channel_id=138/);
 
   ctx.switchMainView('list');
   assert.equal(ctx._getEl('liveView').classList.contains('hidden'), true);
 });
 
-test('handleLivePrimaryAction routet RTL+/Joyn direkt und openMagazineItemDetail behaelt Sky Go auf macOS', () => {
+test('handleLivePrimaryAction routet RTL via Sky Go (macOS) / Hinweis (iOS), Joyn direkt und openMagazineItemDetail behaelt Sky Go auf macOS', () => {
   const macCtx = loadAppContext({ platform: 'MacIntel', maxTouchPoints: 0 });
   // Magazin-Detail (✦ Fuer dich) rendert auf macOS bei Sky weiterhin nativen skygo://-Anchor
   vm.runInContext(`
@@ -490,8 +498,16 @@ test('handleLivePrimaryAction routet RTL+/Joyn direkt und openMagazineItemDetail
       sections: [{ id: 'neu', items: [{ key: 'm1', tmdb_id: 99, type: 'movie', title: 'Sky Exclusiv Film', providers_app: ['sky'] }] }],
     };
     openMagazineItemDetail('m1');
+    handleLivePrimaryAction({
+      id: 'mag1',
+      channel: 'RTL',
+      track: 'sky',
+      title: 'Wer wird Millionär?',
+    });
   `, macCtx);
   assert.match(macCtx._getEl('magazineModalBody').innerHTML, /<a class="btn-primary-cta" href="skygo:\/\/" data-sky-copy="Sky Exclusiv Film"/);
+  assert.equal(macCtx._getCopiedText(), 'RTL');
+  assert.equal(macCtx._opens[0].url, 'skygo://');
 
   const iosCtx = loadAppContext({ platform: 'iPhone', maxTouchPoints: 5 });
   vm.runInContext(`
@@ -502,7 +518,7 @@ test('handleLivePrimaryAction routet RTL+/Joyn direkt und openMagazineItemDetail
     handleLivePrimaryAction({
       id: 'mag1',
       channel: 'RTL',
-      track: 'magenta',
+      track: 'sky',
       title: 'Wer wird Millionär?',
       webUrl: 'https://web.magentatv.de/tv-guide',
     });
@@ -517,7 +533,8 @@ test('handleLivePrimaryAction routet RTL+/Joyn direkt und openMagazineItemDetail
   assert.doesNotMatch(iosMagHtml, /sky\.de\/suche/);
   assert.doesNotMatch(iosMagHtml, /skygo:\/\//);
   assert.match(iosMagHtml, /Trailer ansehen/);
-  assert.equal(iosCtx._opens.length, 2);
-  assert.equal(iosCtx._opens[0].url, 'https://plus.rtl.de/rtl/live');
-  assert.equal(iosCtx._opens[1].url, 'https://www.joyn.de/play/live-tv?channel_id=139');
+  // RTL auf iOS oeffnet keine RTL+-Paywall, sondern zeigt einen Hinweis-Toast; nur Joyn oeffnet einen Tab
+  assert.equal(iosCtx._opens.length, 1);
+  assert.equal(iosCtx._opens[0].url, 'https://www.joyn.de/play/live-tv?channel_id=139');
+  assert.ok(iosCtx._toasts.some((t) => /Sky Stream/.test(t.msg)));
 });
