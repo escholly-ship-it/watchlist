@@ -17,7 +17,8 @@
 // v15 (Modern-Web-Guidance Teil A): IME-Schutz bei Sync-Key-Enter, parserfreies replaceChildren() & sibling-index()-Stagger mit @supports-Fallback
 // v16 (Mobbin Mobile Drop #422): Retro/Tiimo Wochen-Streifen, Avec Undo-Quittung & Turo Mobile-Jump-Pill
 // v17 (MagentaTV/RTL+ Kuendigung): RTL HD via Sky Stream/Sky Go, Joyn fuer Sat.1/ProSieben
-const CACHE_VERSION = 'v17';
+// v18 (Mobbin Web Drop #423): W14 Desktop-Detail-Inspektor + Header-Suche ('/') + W16 Heute-Abend-Fokus-Karte
+const CACHE_VERSION = 'v18';
 const SHELL_CACHE = `watchlist-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `watchlist-runtime-${CACHE_VERSION}`;
 

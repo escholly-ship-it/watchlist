@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node server.js",
     "build": "echo 'Static build complete'",
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test worker/test/*.test.mjs test/*.test.mjs"
   },
   "dependencies": {
     "express": "^5.3.0"
