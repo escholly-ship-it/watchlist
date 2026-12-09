@@ -64,6 +64,14 @@
     <!-- Header -->
     <header class="header">
       <h1 class="logo"><span class="logo-w">watch</span><span class="logo-dot">.</span><span class="logo-l">list</span><span class="logo-play">▶︎</span><span id="syncIndicator" class="sync-indicator idle"></span></h1>
+      <div class="header-search" role="search">
+        <svg class="header-search-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="search" id="quickSearchInput" class="header-search-input" placeholder="Titel oder Dienst filtern …" aria-label="Watchlist durchsuchen" autocomplete="off" spellcheck="false">
+        <kbd class="header-search-kbd" id="quickSearchKbd" aria-hidden="true">/</kbd>
+        <button type="button" class="header-search-clear hidden" id="quickSearchClear" aria-label="Suche leeren">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
       <div class="header-actions">
         <button class="btn-key hidden" id="btnInstallPwa" aria-label="App installieren" title="Als App installieren">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -161,44 +169,65 @@
     <!-- Live-TV & 20:15 Ansicht (V1 · Eigene Rubrik-Tabs statt Misch-Schiene) -->
     <section class="live-view hidden" id="liveView" aria-label="Live-TV und 20:15 Programm"></section>
 
-    <!-- Retro/Tiimo Wochen-Chronologie-Streifen (Mobbin #422 M5) -->
-    <section class="week-strip-section hidden" id="weekStripSection" aria-label="Diese Woche im Blick">
-      <div class="week-strip-head">
-        <h2 class="week-strip-title">Diese Woche im Blick</h2>
-        <span class="week-strip-count" id="weekStripCount"></span>
-      </div>
-      <div class="week-strip-track" id="weekStripTrack"></div>
-    </section>
+    <!-- Main Workspace: Liste + nicht-blockierender Desktop-Detail-Inspektor (>=960px, W14) -->
+    <div class="list-workspace" id="listWorkspace">
+      <div class="list-workspace-main">
+        <!-- W16: Ruhige Heute-Abend-Fokus-Karte -->
+        <section class="tonight-focus-section hidden" id="tonightFocusSection" aria-label="Heute Abend">
+          <div class="tonight-focus-card" id="tonightFocusCard"></div>
+        </section>
 
-    <!-- Shortlist -->
-    <section class="shortlist-section hidden" id="shortlistSection">
-      <h2 class="shortlist-title">Shortlist</h2>
-      <div class="shortlist-track" id="shortlistTrack"></div>
-    </section>
+        <!-- Retro/Tiimo Wochen-Chronologie-Streifen (Mobbin #422 M5) -->
+        <section class="week-strip-section hidden" id="weekStripSection" aria-label="Diese Woche im Blick">
+          <div class="week-strip-head">
+            <h2 class="week-strip-title">Diese Woche im Blick</h2>
+            <span class="week-strip-count" id="weekStripCount"></span>
+          </div>
+          <div class="week-strip-track" id="weekStripTrack"></div>
+        </section>
 
-    <!-- Main Content: Watchlist (nur offene Titel, WL-23) -->
-    <main class="watchlist" id="watchlist">
-      <div class="loading-state hidden" id="loadingState" role="status" aria-live="polite">
-        <span class="loading-spinner" aria-hidden="true"></span>
-        <p>Deine Liste wird geladen</p>
-      </div>
-      <div class="empty-state" id="emptyState">
-        <div class="empty-icon">🎬</div>
-        <p>Deine Watchlist ist leer</p>
-        <p class="empty-sub">Tippe auf <strong>+</strong> um Filme und Serien hinzuzufügen</p>
-        <button class="btn-empty-key" id="btnEmptySyncKey" type="button">🔑 Sync-Key oder URL eingeben</button>
-      </div>
-    </main>
+        <!-- Shortlist -->
+        <section class="shortlist-section hidden" id="shortlistSection">
+          <h2 class="shortlist-title">Shortlist</h2>
+          <div class="shortlist-track" id="shortlistTrack"></div>
+        </section>
 
-    <!-- Gesehen (WL-23): gesammelt hinter einer Leiste, eingeklappt per Default -->
-    <section class="seen-section hidden" id="seenSection">
-      <button class="seen-bar" id="seenBar" aria-expanded="false" aria-controls="seenGrid">
-        <span class="seen-label">Gesehen</span>
-        <span class="seen-count" id="seenCount"></span>
-        <svg class="seen-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-      </button>
-      <div class="watchlist seen-grid hidden" id="seenGrid"></div>
-    </section>
+        <!-- Main Content: Watchlist (nur offene Titel, WL-23) -->
+        <main class="watchlist" id="watchlist">
+          <div class="loading-state hidden" id="loadingState" role="status" aria-live="polite">
+            <span class="loading-spinner" aria-hidden="true"></span>
+            <p>Deine Liste wird geladen</p>
+          </div>
+          <div class="empty-state" id="emptyState">
+            <div class="empty-icon">🎬</div>
+            <p>Deine Watchlist ist leer</p>
+            <p class="empty-sub">Tippe auf <strong>+</strong> um Filme und Serien hinzuzufügen</p>
+            <button class="btn-empty-key" id="btnEmptySyncKey" type="button">🔑 Sync-Key oder URL eingeben</button>
+          </div>
+        </main>
+
+        <!-- Gesehen (WL-23): gesammelt hinter einer Leiste, eingeklappt per Default -->
+        <section class="seen-section hidden" id="seenSection">
+          <button class="seen-bar" id="seenBar" aria-expanded="false" aria-controls="seenGrid">
+            <span class="seen-label">Gesehen</span>
+            <span class="seen-count" id="seenCount"></span>
+            <svg class="seen-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="watchlist seen-grid hidden" id="seenGrid"></div>
+        </section>
+      </div>
+
+      <aside class="detail-inspector hidden" id="detailInspector" aria-label="Titel-Details">
+        <div class="detail-inspector-head">
+          <span class="detail-inspector-eyebrow">Details</span>
+          <button type="button" class="detail-close detail-inspector-close" id="detailInspectorClose" aria-label="Inspektor schließen">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="detail-inspector-backdrop" id="detailInspectorBackdrop"></div>
+        <div class="detail-content detail-inspector-body" id="detailInspectorContent"></div>
+      </aside>
+    </div>
 
     <!-- Filter-Sheet (WL-23): traegt die bisherige Chip-Reihe -->
     <div class="modal-overlay sheet" id="filterModal" role="dialog" aria-modal="true" aria-labelledby="filterModalTitle">
@@ -268,13 +297,13 @@
       </div>
     </div>
 
-    <!-- Detail Modal -->
-    <div class="modal-overlay" id="detailModal" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
+    <!-- Detail Sheet (<960px natives <dialog> Bottom-Sheet) -->
+    <dialog class="detail-dialog" id="detailModal" closedby="any" aria-labelledby="detailModalTitle">
       <div class="modal detail-modal">
         <div class="detail-backdrop" id="detailBackdrop"></div>
         <div class="detail-content" id="detailContent"></div>
       </div>
-    </div>
+    </dialog>
 
     <!-- Pin-Sheet (WL-30): Dienst von Hand setzen; liegt ueber der Detailansicht -->
     <div class="modal-overlay sheet" id="pinModal" role="dialog" aria-modal="true" aria-labelledby="pinModalTitle">

@@ -258,6 +258,11 @@ let activeService = null;
 let activeSort = 'added';
 let activeListOccasion = 'all';
 let activeMagCollection = null;
+let quickSearchQuery = '';
+let tonightPickIndex = 0;
+let inspectedItemId = null;
+let activeDetailItem = null;
+let detailReopenItem = null;
 const FREE_SERVICE_IDS = new Set(SERVICES.filter(s => s.free).map(s => s.id));
 const FREE_PROMPT_DISMISS_KEY = 'watchlist_free_prompt_dismissed_v1';
 let selectedTmdb = null;
@@ -278,6 +283,16 @@ const $mobileJumpPill = document.getElementById('mobileJumpPill');
 const $mobileJumpLabel = document.getElementById('mobileJumpLabel');
 const $shortlistSection = document.getElementById('shortlistSection');
 const $shortlistTrack = document.getElementById('shortlistTrack');
+const $tonightFocusSection = document.getElementById('tonightFocusSection');
+const $tonightFocusCard = document.getElementById('tonightFocusCard');
+const $listWorkspace = document.getElementById('listWorkspace');
+const $detailInspector = document.getElementById('detailInspector');
+const $detailInspectorClose = document.getElementById('detailInspectorClose');
+const $detailInspectorBackdrop = document.getElementById('detailInspectorBackdrop');
+const $detailInspectorContent = document.getElementById('detailInspectorContent');
+const $quickSearchInput = document.getElementById('quickSearchInput');
+const $quickSearchClear = document.getElementById('quickSearchClear');
+const $quickSearchKbd = document.getElementById('quickSearchKbd');
 const $emptyState = document.getElementById('emptyState');
 const $loadingState = document.getElementById('loadingState');
 const $filterBar = document.getElementById('filterBar');
@@ -364,7 +379,7 @@ function closeOverlay(overlayEl, restoreFocus = true){
 }
 
 function setBackgroundInert(on){
-  document.querySelectorAll('#app > header, #app > #pillRow, #app > #discoverView, #app > #liveView, #app > #weekStripSection, #app > #shortlistSection, #app > #watchlist, #app > #seenSection, #app > #mobileJumpPill').forEach(el => { if(on) el.setAttribute('inert',''); else el.removeAttribute('inert'); });
+  document.querySelectorAll('#app > header, #app > #pillRow, #app > #discoverView, #app > #liveView, #app > #tonightFocusSection, #app > #weekStripSection, #app > #shortlistSection, #app > #listWorkspace, #app > #watchlist, #app > #seenSection, #app > #mobileJumpPill').forEach(el => { if(on) el.setAttribute('inert',''); else el.removeAttribute('inert'); });
 }
 
 function focusables(root){
@@ -1431,6 +1446,11 @@ function renderWatchlist() {
     filtered = filtered.filter(i => (Number(i.rating) || 0) >= 7.5);
   }
 
+  const trimmedQuick = quickSearchQuery.trim().toLowerCase();
+  if (trimmedQuick) {
+    filtered = filtered.filter(i => matchesQuickSearch(i, trimmedQuick));
+  }
+
   // WL-23: strikt zweiwertiger Split — truthy watched -> gesehen, alles
   // andere (auch undefined) bleibt offen. Kein drittes Bucket.
   const bySort = (a, b) => {
@@ -1491,13 +1511,102 @@ function renderWatchlist() {
   }
 
   renderSeenSection(seen);
+  renderTonightFocus();
   renderWeekStrip();
   updateFilterPill();
   syncOccasionStrip();
   updateViewCounts();
   updateMobileJumpPill();
+  if (inspectedItemId) {
+    const currentInspected = items.find(i => i.id === inspectedItemId);
+    if (!currentInspected) closeDesktopInspector();
+  }
   if (activeMainView === 'discover') refreshDiscoverButtonStates();
   if (activeMainView === 'live' || activeMainView === 'primetime') renderLiveView();
+}
+
+function matchesQuickSearch(item, queryLower) {
+  if (!queryLower) return true;
+  if ((item.title || '').toLowerCase().includes(queryLower)) return true;
+  if ((item.year || '').toString().toLowerCase().includes(queryLower)) return true;
+  if ((item.overview || '').toLowerCase().includes(queryLower)) return true;
+  const svc = SERVICES.find(s => s.id === item.serviceId);
+  if (svc && svc.name.toLowerCase().includes(queryLower)) return true;
+  const flatIds = Array.isArray(item.providers?.flat) ? item.providers.flat : [];
+  return flatIds.some(id => {
+    const s = SERVICES.find(x => x.id === id);
+    return s ? s.name.toLowerCase().includes(queryLower) : false;
+  });
+}
+
+function getTonightCandidates() {
+  const openItems = items.filter(i => !i.watched);
+  if (openItems.length === 0) return [];
+  return [...openItems].sort((a, b) => {
+    const aShort = isOnShortlist(a.id) ? 1 : 0;
+    const bShort = isOnShortlist(b.id) ? 1 : 0;
+    if (bShort !== aShort) return bShort - aShort;
+    const aAvail = a.serviceId ? 1 : 0;
+    const bAvail = b.serviceId ? 1 : 0;
+    if (bAvail !== aAvail) return bAvail - aAvail;
+    const rDiff = (Number(b.rating) || 0) - (Number(a.rating) || 0);
+    if (rDiff !== 0) return rDiff;
+    return (b.addedAt || 0) - (a.addedAt || 0);
+  });
+}
+
+// W16: Ruhige "Heute Abend"-Fokus-Karte (1 kuratierter Top-Pick + Laufzeit/Anbieter + Nächster Tipp)
+function renderTonightFocus() {
+  if (!$tonightFocusSection || !$tonightFocusCard) return;
+  const candidates = getTonightCandidates();
+  if (activeMainView !== 'list' || candidates.length === 0 || quickSearchQuery.trim()) {
+    $tonightFocusSection.classList.add('hidden');
+    return;
+  }
+  const idx = ((tonightPickIndex % candidates.length) + candidates.length) % candidates.length;
+  tonightPickIndex = idx;
+  const pick = candidates[idx];
+  const svc = SERVICES.find(s => s.id === pick.serviceId);
+  const durationBadge = pick.runtime
+    ? `${pick.runtime} Min.`
+    : (pick.type === 'tv' ? 'Serie' : 'Film');
+  const providerBadgeHtml = svc
+    ? `<span class="tonight-focus-badge">${svcInlineLogoHtml(svc)}<span>${esc(svc.name)}</span></span>`
+    : `<span class="tonight-focus-badge">${esc(vorgemerktBadgeText(pick))}</span>`;
+  const countSuffix = candidates.length > 1 ? ` · Tipp ${idx + 1} von ${candidates.length}` : '';
+
+  $tonightFocusSection.classList.remove('hidden');
+  $tonightFocusCard.innerHTML = `
+    <div class="tonight-focus-lead">
+      ${pick.poster
+        ? `<img class="tonight-focus-thumb" src="${tmdbPoster(pick.poster, 'w185')}" alt="" loading="lazy">`
+        : `<div class="tonight-focus-thumb-empty" aria-hidden="true">🎬</div>`
+      }
+      <div class="tonight-focus-info">
+        <div class="tonight-focus-eyebrow">Heute Abend${esc(countSuffix)}</div>
+        <h2 class="tonight-focus-title">${esc(pick.title)}</h2>
+        <div class="tonight-focus-badges">
+          <span class="tonight-focus-badge">${esc(durationBadge)}</span>
+          ${pick.year ? `<span class="tonight-focus-badge">${esc(pick.year)}</span>` : ''}
+          ${providerBadgeHtml}
+        </div>
+      </div>
+    </div>
+    <div class="tonight-focus-actions">
+      <button type="button" class="tonight-open-btn" id="tonightOpenBtn">▶ Öffnen</button>
+      <button type="button" class="tonight-next-btn" id="tonightNextBtn"${candidates.length <= 1 ? ' disabled' : ''}>Nächster Tipp</button>
+    </div>
+  `;
+
+  const $openBtn = document.getElementById('tonightOpenBtn');
+  if ($openBtn) $openBtn.addEventListener('click', () => openDetail(pick));
+  const $nextBtn = document.getElementById('tonightNextBtn');
+  if ($nextBtn && candidates.length > 1) {
+    $nextBtn.addEventListener('click', () => {
+      tonightPickIndex = (tonightPickIndex + 1) % candidates.length;
+      renderTonightFocus();
+    });
+  }
 }
 
 // Mobbin #422 M5: Retro/Tiimo horizontaler Wochen-Chronologie-Streifen
@@ -1639,7 +1748,7 @@ function toggleItemWatched(item) {
 
 function createCard(item) {
   const card = document.createElement('article');
-  card.className = 'card' + (item.watched ? ' watched' : '');
+  card.className = 'card' + (item.watched ? ' watched' : '') + (inspectedItemId === item.id ? ' is-selected' : '');
   card.dataset.id = item.id;
   const svc = SERVICES.find(s => s.id === item.serviceId);
   // WL-30: Merkmal "manuell", wenn der gezeigte Dienst von Hand gesetzt ist
@@ -1917,14 +2026,59 @@ function addItem() {
   renderWatchlist();
 }
 
-// ---- Detail View ----
+// ---- Detail View (W14: Desktop-Inspektor >=960px + Natives <dialog> Bottom-Sheet <960px) ----
 let detailRequestId = 0; // race condition guard
+
+function isDesktopInspectorMode() {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(min-width: 960px)').matches
+    && activeMainView === 'list'
+    && !!$detailInspector
+    && !!$listWorkspace;
+}
+
+function getDetailTargets() {
+  if (inspectedItemId && $detailInspector && !$detailInspector.classList.contains('hidden')) {
+    return {
+      mode: 'inspector',
+      root: $detailInspector,
+      backdrop: $detailInspectorBackdrop,
+      content: $detailInspectorContent,
+    };
+  }
+  return {
+    mode: 'dialog',
+    root: $detailModal,
+    backdrop: document.getElementById('detailBackdrop'),
+    content: document.getElementById('detailContent'),
+  };
+}
+
+function closeDesktopInspector() {
+  inspectedItemId = null;
+  if (!$detailInspector || !$listWorkspace) return;
+  $detailInspector.classList.add('hidden');
+  $listWorkspace.classList.remove('has-inspector');
+  document.querySelectorAll('.card.is-selected').forEach((el) => el.classList.remove('is-selected'));
+}
 
 async function openDetail(item) {
   const requestId = ++detailRequestId;
+  activeDetailItem = item;
   let svc = SERVICES.find(s => s.id === item.serviceId);
-  const $backdrop = document.getElementById('detailBackdrop');
-  const $content = document.getElementById('detailContent');
+  const useInspector = isDesktopInspectorMode();
+
+  if (useInspector && $detailModal.classList.contains('open')) {
+    closeDetailModal();
+  }
+  if (!useInspector && inspectedItemId) {
+    closeDesktopInspector();
+  }
+
+  const $backdrop = useInspector ? $detailInspectorBackdrop : document.getElementById('detailBackdrop');
+  const $content = useInspector ? $detailInspectorContent : document.getElementById('detailContent');
+  if (!$backdrop || !$content) return;
 
   if (item.backdrop) {
     $backdrop.style.backgroundImage = `url(${tmdbBackdrop(item.backdrop)})`;
@@ -1934,27 +2088,31 @@ async function openDetail(item) {
     $backdrop.style.backgroundImage = 'none';
     $backdrop.style.background = 'linear-gradient(135deg, #222, #333)';
   }
-  $backdrop.innerHTML = item.poster
-    ? `<img class="detail-poster-img" src="${tmdbPoster(item.poster, 'w500')}" alt="${escAttr(item.title)}" loading="eager">`
-    : '';
+  if (item.poster) {
+    $backdrop.innerHTML = `<img class="detail-poster-img" src="${tmdbPoster(item.poster, 'w500')}" alt="${escAttr(item.title)}" loading="eager">`;
+  } else {
+    $backdrop.textContent = '';
+  }
 
   const ratingPct = item.rating ? Math.round(item.rating * 10) : null;
-
-  // Close button — inject into .detail-modal (not $content) so it's not clipped by overflow:hidden
-  const $modal = $detailModal.querySelector('.detail-modal');
-  let $closeBtn = $modal.querySelector('.detail-close');
-  if (!$closeBtn) {
-    $closeBtn = document.createElement('button');
-    $closeBtn.className = 'detail-close';
-    $closeBtn.setAttribute('aria-label', 'Schließen');
-    $closeBtn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
-    $modal.appendChild($closeBtn);
+  let $closeBtn = null;
+  if (!useInspector) {
+    const $modal = $detailModal.querySelector('.detail-modal');
+    $closeBtn = $modal.querySelector('.detail-close');
+    if (!$closeBtn) {
+      $closeBtn = document.createElement('button');
+      $closeBtn.className = 'detail-close';
+      $closeBtn.setAttribute('aria-label', 'Schließen');
+      $closeBtn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+      $modal.appendChild($closeBtn);
+    }
+    $closeBtn.onclick = closeDetailModal;
   }
-  $closeBtn.onclick = closeDetailModal;
 
+  const titleId = useInspector ? 'detailInspectorTitle' : 'detailModalTitle';
   $content.innerHTML = `
     <div class="detail-head" id="detailHead">${detailHeadHtml(item, svc)}</div>
-    <h2 class="detail-title" id="detailModalTitle">${esc(item.title)}</h2>
+    <h2 class="detail-title" id="${titleId}">${esc(item.title)}</h2>
     <div class="detail-meta">
       ${ratingPct ? `<span class="detail-match">${ratingPct}% Match</span>` : ''}
       <span>${esc(item.year)}</span>
@@ -1985,6 +2143,11 @@ async function openDetail(item) {
     </div>
   `;
 
+  const closeCurrentDetail = () => {
+    if (useInspector) closeDesktopInspector();
+    else closeDetailModal();
+  };
+
   // Bind actions
   const $trailerBtn = $content.querySelector('.btn-trailer');
   if ($trailerBtn) {
@@ -1994,13 +2157,14 @@ async function openDetail(item) {
   const $shortlistBtn = $content.querySelector('.btn-shortlist');
   if ($shortlistBtn) {
     $shortlistBtn.addEventListener('click', () => {
-      closeDetailModal();
+      if (!useInspector) closeDetailModal();
       toggleCardShortlist(item);
+      if (useInspector && inspectedItemId === item.id) openDetail(item);
     });
   }
 
   $content.querySelector('.btn-watched').addEventListener('click', () => {
-    closeDetailModal();
+    closeCurrentDetail();
     toggleItemWatched(item);
   });
 
@@ -2013,20 +2177,33 @@ async function openDetail(item) {
     // Re-index shortlist after removal
     reindexShortlist();
     saveItems();
-    closeDetailModal();
+    closeCurrentDetail();
     renderShortlist();
     renderFilterBar();
     renderWatchlist();
     showUndoBar(`„${item.title}" entfernt`, () => undoRemove(snapshot, index));
   });
 
+  if (useInspector) {
+    inspectedItemId = item.id;
+    $detailInspector.classList.remove('hidden');
+    $listWorkspace.classList.add('has-inspector');
+    document.querySelectorAll('.card.is-selected').forEach((el) => el.classList.remove('is-selected'));
+    document.querySelectorAll(`.card[data-id="${CSS.escape(item.id)}"]`).forEach((el) => el.classList.add('is-selected'));
+  } else {
+    $detailModal.classList.add('open');
+    if (typeof $detailModal.showModal === 'function') {
+      if (!$detailModal.open) $detailModal.showModal();
+    } else {
+      $detailModal.setAttribute('open', '');
+    }
+    openOverlay($detailModal, () => { if ($closeBtn) $closeBtn.focus(); });
+  }
+
   refreshDetailPin(item);
 
-  $detailModal.classList.add('open');
-  openOverlay($detailModal, () => $closeBtn.focus());
-
   // Fetch fresh providers in background
-  const $providers = document.getElementById('detailProviders');
+  const $providers = $content.querySelector('#detailProviders');
   $providers.innerHTML = '<div class="availability-loading"><div class="spinner"></div> Verfügbarkeit prüfen...</div>';
 
   const providers = await fetchProviders(item.tmdbId, item.type, item.title);
@@ -2113,7 +2290,7 @@ function detailProvidersHtml(item) {
 // WL-30: alles, was am Pin haengt, neu zeichnen — Kopf, Hinweis, CTA, Pin-Knoepfe
 // und (nach der Pruefung) die Anbieter-Liste. Liest nur item.
 function refreshDetailPin(item) {
-  const $content = document.getElementById('detailContent');
+  const { content: $content } = getDetailTargets();
   if (!$content) return;
   const svc = SERVICES.find(s => s.id === item.serviceId);
   const pinned = pinnedService(item);
@@ -2150,6 +2327,10 @@ function pinChipHtml(s, current) {
 
 function openPinSheet(item) {
   pinItem = item;
+  if ($detailModal && $detailModal.open) {
+    detailReopenItem = item;
+    closeDetailModal();
+  }
   const current = pinnedService(item) || item.serviceId;
   document.getElementById('pinGridAbo').innerHTML = SERVICES.filter(s => !s.free).map(s => pinChipHtml(s, current)).join('');
   document.getElementById('pinGridFree').innerHTML = SERVICES.filter(s => s.free).map(s => pinChipHtml(s, current)).join('');
@@ -2162,8 +2343,11 @@ function closePinSheet() {
   $pinModal.classList.remove('open');
   closeOverlay($pinModal);
   pinItem = null;
-  // Detailansicht ist noch offen: Hintergrund bleibt inert, ihr Opener bleibt gemerkt
-  if ($detailModal.classList.contains('open')) {
+  if (detailReopenItem) {
+    const itemToReopen = detailReopenItem;
+    detailReopenItem = null;
+    openDetail(itemToReopen);
+  } else if ($detailModal.classList.contains('open')) {
     setBackgroundInert(true);
     lastFocused = pinPrevFocus;
   }
@@ -2208,8 +2392,15 @@ function unpinService(item) {
 }
 
 function closeDetailModal() {
-  $detailModal.classList.remove('open');
-  closeOverlay($detailModal);
+  if ($detailModal.open && typeof $detailModal.close === 'function') {
+    $detailModal.close();
+  } else if (typeof $detailModal.removeAttribute === 'function') {
+    $detailModal.removeAttribute('open');
+  }
+  if ($detailModal.classList.contains('open')) {
+    $detailModal.classList.remove('open');
+    closeOverlay($detailModal);
+  }
 }
 
 // ---- Add Modal ----
@@ -2260,8 +2451,7 @@ function bindEvents() {
   $addModal.addEventListener('click', (e) => {
     if (e.target === $addModal) closeAddModal();
   });
-  $detailModal.addEventListener('click', (e) => {
-    if (e.target === $detailModal) { closeDetailModal(); return; }
+  const handleSkyCtaClick = (e) => {
     const skyCta = e.target.closest('a.btn-primary-cta[data-sky-copy]');
     if (skyCta) {
       const title = skyCta.getAttribute('data-sky-copy') || '';
@@ -2271,7 +2461,69 @@ function bindEvents() {
         'info',
       );
     }
+  };
+
+  $detailModal.addEventListener('click', (e) => {
+    if (e.target === $detailModal) { closeDetailModal(); return; }
+    handleSkyCtaClick(e);
   });
+  $detailModal.addEventListener('close', () => {
+    if ($detailModal.classList.contains('open')) {
+      $detailModal.classList.remove('open');
+      closeOverlay($detailModal);
+    }
+  });
+  if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+    const isOutside = (e) => {
+      const r = $detailModal.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    $detailModal.addEventListener('pointerdown', (e) => { pressedOutside = isOutside(e); });
+    $detailModal.addEventListener('pointerup', (e) => { if (pressedOutside && isOutside(e)) closeDetailModal(); });
+  }
+  if ($detailInspector) {
+    $detailInspector.addEventListener('click', handleSkyCtaClick);
+  }
+  if ($detailInspectorClose) {
+    $detailInspectorClose.addEventListener('click', closeDesktopInspector);
+  }
+
+  if ($quickSearchInput) {
+    const syncQuickSearchUi = () => {
+      const hasVal = !!$quickSearchInput.value;
+      if ($quickSearchClear) $quickSearchClear.classList.toggle('hidden', !hasVal);
+      if ($quickSearchKbd) $quickSearchKbd.classList.toggle('hidden', hasVal);
+    };
+    $quickSearchInput.addEventListener('input', () => {
+      quickSearchQuery = $quickSearchInput.value;
+      syncQuickSearchUi();
+      if (activeMainView !== 'list') switchMainView('list');
+      renderWatchlist();
+    });
+    $quickSearchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if ($quickSearchInput.value) {
+          e.stopPropagation();
+          quickSearchQuery = '';
+          $quickSearchInput.value = '';
+          syncQuickSearchUi();
+          renderWatchlist();
+        } else {
+          $quickSearchInput.blur();
+        }
+      }
+    });
+    if ($quickSearchClear) {
+      $quickSearchClear.addEventListener('click', () => {
+        quickSearchQuery = '';
+        $quickSearchInput.value = '';
+        syncQuickSearchUi();
+        renderWatchlist();
+        $quickSearchInput.focus();
+      });
+    }
+  }
 
   // Search input
   $searchInput.addEventListener('input', (e) => {
@@ -2500,8 +2752,24 @@ function bindEvents() {
     });
   }
 
-  // WL-23 + Magazin v3 Escape-Kette: oberstes Overlay zuerst (Trailer > Reader > Sheet/Overlay > Pin > Detail > Add > Sync).
+  // WL-23 + Magazin v3 Escape-Kette + W14 '/' Quick-Search-Fokus
   document.addEventListener('keydown', (e) => {
+    if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const target = e.target;
+      const isField = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+      const modalOpen = ($addModal && $addModal.classList.contains('open'))
+        || ($syncModal && $syncModal.classList.contains('open'))
+        || ($detailModal && $detailModal.classList.contains('open'))
+        || ($filterModal && $filterModal.classList.contains('open'))
+        || ($magazineModal && $magazineModal.classList.contains('open'))
+        || ($pinModal && $pinModal.classList.contains('open'))
+        || ($trailerModal && $trailerModal.classList.contains('open'));
+      if (!isField && !modalOpen && $quickSearchInput) {
+        e.preventDefault();
+        $quickSearchInput.focus();
+        return;
+      }
+    }
     if (e.key === 'Escape') {
       const $reader = document.getElementById('magazineReader');
       if ($trailerModal && $trailerModal.classList.contains('open')) closeTrailerModal();
@@ -2512,6 +2780,7 @@ function bindEvents() {
       else if ($detailModal.classList.contains('open')) closeDetailModal();
       else if ($addModal.classList.contains('open')) closeAddModal();
       else if ($syncModal && $syncModal.classList.contains('open')) closeSyncModal();
+      else if (inspectedItemId) closeDesktopInspector();
     }
   });
 }
@@ -3818,6 +4087,10 @@ async function openTrailerModal({ title, year, type, tmdbId, trailerKey, searchQ
   const hadUnderlyingModal = ($detailModal && $detailModal.classList.contains('open'))
     || ($magazineModal && $magazineModal.classList.contains('open'));
   trailerPrevFocus = hadUnderlyingModal ? lastFocused : null;
+  if ($detailModal && $detailModal.open && activeDetailItem) {
+    detailReopenItem = activeDetailItem;
+    closeDetailModal();
+  }
 
   $trailerModal.classList.add('open');
   openOverlay($trailerModal, () => {
@@ -3880,7 +4153,11 @@ function closeTrailerModal() {
   if ($stage) $stage.replaceChildren(); // Stoppt YouTube-Audio sofort
   $trailerModal.classList.remove('open');
   closeOverlay($trailerModal);
-  if (($detailModal && $detailModal.classList.contains('open'))
+  if (detailReopenItem && !$pinModal.classList.contains('open')) {
+    const itemToReopen = detailReopenItem;
+    detailReopenItem = null;
+    openDetail(itemToReopen);
+  } else if (($detailModal && $detailModal.classList.contains('open'))
       || ($magazineModal && $magazineModal.classList.contains('open'))) {
     setBackgroundInert(true);
     if (trailerPrevFocus) lastFocused = trailerPrevFocus;
