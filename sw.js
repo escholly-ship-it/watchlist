@@ -18,7 +18,8 @@
 // v16 (Mobbin Mobile Drop #422): Retro/Tiimo Wochen-Streifen, Avec Undo-Quittung & Turo Mobile-Jump-Pill
 // v17 (MagentaTV/RTL+ Kuendigung): RTL HD via Sky Stream/Sky Go, Joyn fuer Sat.1/ProSieben
 // v18 (Mobbin Web Drop #423): W14 Desktop-Detail-Inspektor + Header-Suche ('/') + W16 Heute-Abend-Fokus-Karte
-const CACHE_VERSION = 'v18';
+// v19 (Mobbin Mobile Drop #424): M11 Wochen-Magazin-Empfehlung + M13 2-Spalten-Filter-Sheet + M14 Mini-Weiter-schauen-Leiste
+const CACHE_VERSION = 'v19';
 const SHELL_CACHE = `watchlist-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `watchlist-runtime-${CACHE_VERSION}`;
 

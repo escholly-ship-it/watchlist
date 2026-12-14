@@ -229,28 +229,98 @@
       </aside>
     </div>
 
-    <!-- Filter-Sheet (WL-23): traegt die bisherige Chip-Reihe -->
-    <div class="modal-overlay sheet" id="filterModal" role="dialog" aria-modal="true" aria-labelledby="filterModalTitle">
+    <!-- Filter-Sheet (Mobbin #424 M13: natives <dialog> mit 2-Pane-Facetten-Sheet) -->
+    <dialog class="filter-dialog" id="filterModal" closedby="any" aria-labelledby="filterModalTitle">
       <div class="modal filter-sheet">
-        <div class="modal-header">
+        <div class="modal-header filter-sheet-head">
           <h2 id="filterModalTitle">Filter</h2>
-          <button class="modal-close" id="filterClose" aria-label="Schließen">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
+          <div class="filter-sheet-head-actions">
+            <button type="button" class="filter-reset-btn hidden" id="filterResetBtn">Zurücksetzen</button>
+            <button type="button" class="modal-close" id="filterClose" aria-label="Schließen">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
         </div>
-        <div class="filter-bar" id="filterBar">
-          <button class="filter-chip active" data-filter="all">Alle</button>
-          <button class="filter-chip" data-filter="movie">Filme</button>
-          <button class="filter-chip" data-filter="tv">Serien</button>
-          <div class="filter-divider service-divider hidden"></div>
-          <!-- Service filters werden vor .sort-divider injiziert (REQ-P2-Q) -->
-          <div class="filter-divider sort-divider"></div>
-          <button class="filter-chip sort-chip active" data-sort="added">Neu</button>
-          <button class="filter-chip sort-chip" data-sort="rating">Bewertung</button>
-          <button class="filter-chip sort-chip" data-sort="alpha">A–Z</button>
+        <div class="filter-2pane">
+          <div class="filter-facet-rail" id="filterFacetRail" role="tablist" aria-label="Filter-Kategorien">
+            <button type="button" class="filter-facet-tab active" role="tab" id="facetTabAnbieter" aria-selected="true" data-facet="anbieter">
+              <span class="filter-facet-lbl">Anbieter</span>
+              <span class="filter-facet-dot hidden" data-facet-count="anbieter"></span>
+            </button>
+            <button type="button" class="filter-facet-tab" role="tab" id="facetTabGenre" aria-selected="false" data-facet="genre">
+              <span class="filter-facet-lbl">Genre</span>
+              <span class="filter-facet-dot hidden" data-facet-count="genre"></span>
+            </button>
+            <button type="button" class="filter-facet-tab" role="tab" id="facetTabLaufzeit" aria-selected="false" data-facet="laufzeit">
+              <span class="filter-facet-lbl">Laufzeit</span>
+              <span class="filter-facet-dot hidden" data-facet-count="laufzeit"></span>
+            </button>
+            <button type="button" class="filter-facet-tab" role="tab" id="facetTabStimmung" aria-selected="false" data-facet="stimmung">
+              <span class="filter-facet-lbl">Stimmung</span>
+              <span class="filter-facet-dot hidden" data-facet-count="stimmung"></span>
+            </button>
+          </div>
+          <div class="filter-facet-panels" id="filterFacetPanels">
+            <section class="filter-facet-panel" role="tabpanel" aria-labelledby="facetTabAnbieter" data-facet-panel="anbieter">
+              <div class="filter-bar" id="filterBar">
+                <button type="button" class="filter-chip active" data-filter="all" aria-pressed="true">Alle</button>
+                <button type="button" class="filter-chip" data-filter="movie" aria-pressed="false">Filme</button>
+                <button type="button" class="filter-chip" data-filter="tv" aria-pressed="false">Serien</button>
+                <div class="filter-divider service-divider hidden"></div>
+                <!-- Service filters werden vor .sort-divider injiziert (REQ-P2-Q) -->
+                <div class="filter-divider sort-divider"></div>
+                <button type="button" class="filter-chip sort-chip active" data-sort="added" aria-pressed="true">Neu</button>
+                <button type="button" class="filter-chip sort-chip" data-sort="rating" aria-pressed="false">Bewertung</button>
+                <button type="button" class="filter-chip sort-chip" data-sort="alpha" aria-pressed="false">A–Z</button>
+              </div>
+            </section>
+            <section class="filter-facet-panel hidden" role="tabpanel" aria-labelledby="facetTabGenre" data-facet-panel="genre">
+              <div class="filter-pane-group">
+                <div class="filter-pane-label">Genre</div>
+                <div class="filter-pane-chips" id="filterGenreChips">
+                  <button type="button" class="filter-chip active" data-genre="all" aria-pressed="true">Alle Genres</button>
+                  <button type="button" class="filter-chip" data-genre="action" aria-pressed="false">Action &amp; Abenteuer</button>
+                  <button type="button" class="filter-chip" data-genre="drama" aria-pressed="false">Drama</button>
+                  <button type="button" class="filter-chip" data-genre="comedy" aria-pressed="false">Komödie</button>
+                  <button type="button" class="filter-chip" data-genre="thriller" aria-pressed="false">Krimi &amp; Thriller</button>
+                  <button type="button" class="filter-chip" data-genre="scifi" aria-pressed="false">Sci-Fi &amp; Fantasy</button>
+                  <button type="button" class="filter-chip" data-genre="doc" aria-pressed="false">Doku &amp; Wissen</button>
+                  <button type="button" class="filter-chip" data-genre="family" aria-pressed="false">Familie &amp; Animation</button>
+                </div>
+              </div>
+            </section>
+            <section class="filter-facet-panel hidden" role="tabpanel" aria-labelledby="facetTabLaufzeit" data-facet-panel="laufzeit">
+              <div class="filter-pane-group">
+                <div class="filter-pane-label">Laufzeit</div>
+                <div class="filter-pane-chips" id="filterRuntimeChips">
+                  <button type="button" class="filter-chip active" data-runtime="all" aria-pressed="true">Alle Laufzeiten</button>
+                  <button type="button" class="filter-chip" data-runtime="short" aria-pressed="false">Kurz (&lt; 90 Min.)</button>
+                  <button type="button" class="filter-chip" data-runtime="medium" aria-pressed="false">Filmabend (90–130 Min.)</button>
+                  <button type="button" class="filter-chip" data-runtime="long" aria-pressed="false">Epos (&gt; 130 Min.)</button>
+                  <button type="button" class="filter-chip" data-runtime="episode" aria-pressed="false">Kurze Folgen (≤ 40 Min.)</button>
+                </div>
+              </div>
+            </section>
+            <section class="filter-facet-panel hidden" role="tabpanel" aria-labelledby="facetTabStimmung" data-facet-panel="stimmung">
+              <div class="filter-pane-group">
+                <div class="filter-pane-label">Stimmung &amp; Anlass</div>
+                <div class="filter-pane-chips" id="filterMoodChips">
+                  <button type="button" class="filter-chip active" data-mood="all" aria-pressed="true">Alle Stimmungen</button>
+                  <button type="button" class="filter-chip" data-mood="top" aria-pressed="false">Top-Bewertet (★ ≥ 7,5)</button>
+                  <button type="button" class="filter-chip" data-mood="mediathek" aria-pressed="false">Mediathek (Gratis)</button>
+                  <button type="button" class="filter-chip" data-mood="tense" aria-pressed="false">Spannend &amp; Düster</button>
+                  <button type="button" class="filter-chip" data-mood="light" aria-pressed="false">Leicht &amp; Locker</button>
+                  <button type="button" class="filter-chip" data-mood="epic" aria-pressed="false">Großes Kino</button>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div class="filter-sheet-footer">
+          <button type="button" class="filter-apply-btn" id="filterApplyBtn">0 Titel anzeigen</button>
         </div>
       </div>
-    </div>
+    </dialog>
 
     <!-- Magazin-Overlay (WL-23): Teaser on-demand gerendert -->
     <div class="modal-overlay" id="magazineModal" role="dialog" aria-modal="true" aria-labelledby="magazineModalTitle">
@@ -373,6 +443,25 @@
       <div class="magazine-reader-track" id="magazineTrack"></div>
       <div class="mag-fab-bar">
         <button class="mag-add-btn" id="magazineAddBtn">+ Auf die Watchlist</button>
+      </div>
+    </div>
+    <!-- Mobbin #424 M14: Floating Mini Active-Item Bar ("Weiter schauen / Trailer") -->
+    <div class="mini-active-bar hidden" id="miniActiveBar" role="region" aria-label="Weiter schauen">
+      <button type="button" class="mini-active-main" id="miniActiveOpenBtn" aria-label="Aktiven Titel öffnen">
+        <span class="mini-active-thumb" id="miniActiveThumb" aria-hidden="true">🎬</span>
+        <span class="mini-active-copy">
+          <span class="mini-active-eyebrow" id="miniActiveEyebrow">Weiter schauen</span>
+          <span class="mini-active-title" id="miniActiveTitle"></span>
+          <span class="mini-active-meta" id="miniActiveMeta"></span>
+        </span>
+      </button>
+      <div class="mini-active-actions">
+        <button type="button" class="mini-active-trailer" id="miniActiveTrailerBtn" aria-label="Trailer abspielen">
+          <span aria-hidden="true">▶</span><span>Trailer</span>
+        </button>
+        <button type="button" class="mini-active-close" id="miniActiveCloseBtn" aria-label="Leiste ausblenden">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
     </div>
     <!-- Turo/Instagram Mobile Floating Quick-Jump Pill (Mobbin #422 M3) -->
