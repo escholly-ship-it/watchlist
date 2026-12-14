@@ -257,6 +257,10 @@ let activeFilter = 'all';
 let activeService = null;
 let activeSort = 'added';
 let activeListOccasion = 'all';
+let activeGenre = 'all';
+let activeRuntime = 'all';
+let activeMood = 'all';
+let activeFilterFacet = 'anbieter';
 let activeMagCollection = null;
 let quickSearchQuery = '';
 let tonightPickIndex = 0;
@@ -313,6 +317,18 @@ const $tabPrimeCount = document.getElementById('tabPrimeCount');
 const $discoverView = document.getElementById('discoverView');
 const $liveView = document.getElementById('liveView');
 const $filterModal = document.getElementById('filterModal');
+const $filterFacetRail = document.getElementById('filterFacetRail');
+const $filterFacetPanels = document.getElementById('filterFacetPanels');
+const $filterResetBtn = document.getElementById('filterResetBtn');
+const $filterApplyBtn = document.getElementById('filterApplyBtn');
+const $miniActiveBar = document.getElementById('miniActiveBar');
+const $miniActiveOpenBtn = document.getElementById('miniActiveOpenBtn');
+const $miniActiveThumb = document.getElementById('miniActiveThumb');
+const $miniActiveEyebrow = document.getElementById('miniActiveEyebrow');
+const $miniActiveTitle = document.getElementById('miniActiveTitle');
+const $miniActiveMeta = document.getElementById('miniActiveMeta');
+const $miniActiveTrailerBtn = document.getElementById('miniActiveTrailerBtn');
+const $miniActiveCloseBtn = document.getElementById('miniActiveCloseBtn');
 const $magazineModal = document.getElementById('magazineModal');
 const $magazineModalBody = document.getElementById('magazineModalBody');
 const $trailerModal = document.getElementById('trailerModal');
@@ -379,7 +395,7 @@ function closeOverlay(overlayEl, restoreFocus = true){
 }
 
 function setBackgroundInert(on){
-  document.querySelectorAll('#app > header, #app > #pillRow, #app > #discoverView, #app > #liveView, #app > #tonightFocusSection, #app > #weekStripSection, #app > #shortlistSection, #app > #listWorkspace, #app > #watchlist, #app > #seenSection, #app > #mobileJumpPill').forEach(el => { if(on) el.setAttribute('inert',''); else el.removeAttribute('inert'); });
+  document.querySelectorAll('#app > header, #app > #pillRow, #app > #discoverView, #app > #liveView, #app > #tonightFocusSection, #app > #weekStripSection, #app > #shortlistSection, #app > #listWorkspace, #app > #watchlist, #app > #seenSection, #app > #miniActiveBar, #app > #mobileJumpPill').forEach(el => { if(on) el.setAttribute('inert',''); else el.removeAttribute('inert'); });
 }
 
 function focusables(root){
@@ -1384,6 +1400,7 @@ function renderFilterBar() {
     const svc = SERVICES.find(s => s.id === svcId);
     if (!svc) return;
     const chip = document.createElement('button');
+    chip.type = 'button';
     chip.className = 'filter-chip service-chip';
     chip.dataset.service = svc.id;
     chip.style.setProperty('--chip-color', svc.color);
@@ -1397,35 +1414,100 @@ function renderFilterBar() {
       chip.classList.add('has-logo');
       chip.insertAdjacentHTML('afterbegin', svcInlineLogoHtml(svc));
     }
-    if (activeService === svc.id) chip.classList.add('active');
+    const isSel = activeService === svc.id;
+    if (isSel) chip.classList.add('active');
+    chip.setAttribute('aria-pressed', String(isSel));
     $filterBar.insertBefore(chip, sortDivider);
   });
 
   // "Vorgemerkt" chip for service-less (upcoming) items
   if (hasVorgemerkt) {
     const chip = document.createElement('button');
+    chip.type = 'button';
     chip.className = 'filter-chip service-chip chip-vorgemerkt';
     chip.dataset.service = '__vorgemerkt__';
     chip.style.setProperty('--chip-color', 'var(--tertiary)');
     chip.style.setProperty('--chip-text', badgeTextColor('#ffb786'));
     chip.textContent = 'Vorgemerkt';
-    if (activeService === '__vorgemerkt__') chip.classList.add('active');
+    const isSel = activeService === '__vorgemerkt__';
+    if (isSel) chip.classList.add('active');
+    chip.setAttribute('aria-pressed', String(isSel));
     $filterBar.insertBefore(chip, sortDivider);
   }
 
   // REQ-P2-Q: zwei Divider nie nebeneinander — Service-Divider nur zeigen, wenn
   // rechts davon wirklich Service-Chips stehen (sonst kollabiert er auf .hidden).
   if (serviceDivider) serviceDivider.classList.toggle('hidden', usedServices.length === 0 && !hasVorgemerkt);
+  updateFilterSheetUi();
 }
 // WL-23: updateFilterFade ist ersatzlos entfernt — im Sheet wrappt die Bar
 // viewport-unabhaengig (.filter-sheet .filter-bar), nichts scrollt horizontal.
 
-// ---- Render: Watchlist ----
-function renderWatchlist() {
-  // WL-23 Raeum-Vertrag: BEIDE Card-Ziele raeumen, sonst stapeln Re-Renders.
-  $watchlist.querySelectorAll('.card, .count-badge').forEach(el => el.remove());
-  $seenGrid.querySelectorAll('.card').forEach(el => el.remove());
+// ---- Mobbin #424 M13: 2-Pane Facetten-Filter (Anbieter | Genre | Laufzeit | Stimmung) ----
+const GENRE_FACET_META = {
+  action: { label: 'Action', ids: [28, 12, 10759], re: /\b(action|abenteuer|adventure|mission|kampf|agent|spion)\b/i },
+  drama: { label: 'Drama', ids: [18], re: /\b(drama|schicksal|familie|biografie|history|geschichte)\b/i },
+  comedy: { label: 'Komödie', ids: [35], re: /\b(komödie|comedy|humor|satire|witzig|lach)\b/i },
+  thriller: { label: 'Thriller', ids: [80, 53, 9648, 27], re: /\b(thriller|krimi|crime|mystery|mord|ermittl|horror|düster|suspense)\b/i },
+  scifi: { label: 'Sci-Fi', ids: [878, 14, 10765], re: /\b(sci-?fi|science[- ]fiction|fantasy|weltraum|zukunft|dystop|magie)\b/i },
+  doc: { label: 'Doku', ids: [99, 36], re: /\b(doku|documentary|wissen|reportage|natur|histor)\b/i },
+  family: { label: 'Familie', ids: [10751, 16, 10762], re: /\b(familie|family|animation|kinder|kids|trickfilm)\b/i },
+};
 
+const RUNTIME_FACET_LABELS = {
+  short: '< 90 Min.',
+  medium: '90–130 Min.',
+  long: '> 130 Min.',
+  episode: '≤ 40 Min.',
+};
+
+const MOOD_FACET_LABELS = {
+  top: 'Top ★',
+  mediathek: 'Mediathek',
+  tense: 'Spannend',
+  light: 'Leicht',
+  epic: 'Großes Kino',
+};
+
+function matchesGenreFacet(item, genreKey) {
+  if (!genreKey || genreKey === 'all') return true;
+  const spec = GENRE_FACET_META[genreKey];
+  if (!spec) return true;
+  const genreIds = Array.isArray(item.genreIds) ? item.genreIds : (Array.isArray(item.genre_ids) ? item.genre_ids : []);
+  if (genreIds.some(id => spec.ids.includes(Number(id)))) return true;
+  const genres = Array.isArray(item.genres)
+    ? item.genres.map(g => (typeof g === 'string' ? g : (g && g.name ? g.name : ''))).join(' ')
+    : '';
+  const hay = `${genres} ${item.title || ''} ${item.overview || ''}`;
+  return spec.re.test(hay);
+}
+
+function matchesRuntimeFacet(item, runtimeKey) {
+  if (!runtimeKey || runtimeKey === 'all') return true;
+  const rt = Number(item.runtime) || 0;
+  if (runtimeKey === 'short') return rt > 0 && rt < 90;
+  if (runtimeKey === 'medium') return rt >= 90 && rt <= 130;
+  if (runtimeKey === 'long') return rt > 130;
+  if (runtimeKey === 'episode') return item.type === 'tv' && (rt <= 0 || rt <= 40);
+  return true;
+}
+
+function matchesMoodFacet(item, moodKey) {
+  if (!moodKey || moodKey === 'all') return true;
+  if (moodKey === 'top') return (Number(item.rating) || 0) >= 7.5;
+  if (moodKey === 'mediathek') return FREE_SERVICE_IDS.has(item.serviceId);
+  if (moodKey === 'tense') return matchesGenreFacet(item, 'thriller') || matchesGenreFacet(item, 'action');
+  if (moodKey === 'light') return matchesGenreFacet(item, 'comedy') || matchesGenreFacet(item, 'family');
+  if (moodKey === 'epic') {
+    return (item.type === 'movie' && (Number(item.runtime) || 0) >= 120)
+      || matchesGenreFacet(item, 'scifi')
+      || matchesGenreFacet(item, 'drama')
+      || (Number(item.rating) || 0) >= 8.0;
+  }
+  return true;
+}
+
+function getFilteredWatchlistItems() {
   let filtered = items;
 
   if (activeFilter === 'movie') {
@@ -1446,10 +1528,113 @@ function renderWatchlist() {
     filtered = filtered.filter(i => (Number(i.rating) || 0) >= 7.5);
   }
 
+  if (activeGenre !== 'all') {
+    filtered = filtered.filter(i => matchesGenreFacet(i, activeGenre));
+  }
+  if (activeRuntime !== 'all') {
+    filtered = filtered.filter(i => matchesRuntimeFacet(i, activeRuntime));
+  }
+  if (activeMood !== 'all') {
+    filtered = filtered.filter(i => matchesMoodFacet(i, activeMood));
+  }
+
   const trimmedQuick = quickSearchQuery.trim().toLowerCase();
   if (trimmedQuick) {
     filtered = filtered.filter(i => matchesQuickSearch(i, trimmedQuick));
   }
+  return filtered;
+}
+
+function setActiveFilterFacet(facet) {
+  const valid = ['anbieter', 'genre', 'laufzeit', 'stimmung'];
+  activeFilterFacet = valid.includes(facet) ? facet : 'anbieter';
+  if ($filterFacetRail) {
+    $filterFacetRail.querySelectorAll('[data-facet]').forEach((tab) => {
+      const isSel = tab.dataset.facet === activeFilterFacet;
+      tab.classList.toggle('active', isSel);
+      tab.setAttribute('aria-selected', String(isSel));
+    });
+  }
+  if ($filterFacetPanels) {
+    $filterFacetPanels.querySelectorAll('[data-facet-panel]').forEach((panel) => {
+      panel.classList.toggle('hidden', panel.dataset.facetPanel !== activeFilterFacet);
+    });
+  }
+}
+
+function updateFilterSheetUi() {
+  if ($filterBar) {
+    $filterBar.querySelectorAll('[data-filter]').forEach((c) => {
+      const on = c.dataset.filter === activeFilter;
+      c.classList.toggle('active', on);
+      c.setAttribute('aria-pressed', String(on));
+    });
+    $filterBar.querySelectorAll('.sort-chip').forEach((c) => {
+      const on = c.dataset.sort === activeSort;
+      c.classList.toggle('active', on);
+      c.setAttribute('aria-pressed', String(on));
+    });
+    $filterBar.querySelectorAll('.service-chip').forEach((c) => {
+      const on = c.dataset.service === activeService;
+      c.classList.toggle('active', on);
+      c.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+  const syncChipGroup = (containerId, attr, activeVal) => {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    el.querySelectorAll(`[${attr}]`).forEach((btn) => {
+      const key = btn.getAttribute(attr);
+      const on = key === activeVal;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+  };
+  syncChipGroup('filterGenreChips', 'data-genre', activeGenre);
+  syncChipGroup('filterRuntimeChips', 'data-runtime', activeRuntime);
+  syncChipGroup('filterMoodChips', 'data-mood', activeMood);
+
+  const facetActive = {
+    anbieter: activeFilter !== 'all' || !!activeService || activeSort !== 'added',
+    genre: activeGenre !== 'all',
+    laufzeit: activeRuntime !== 'all',
+    stimmung: activeMood !== 'all',
+  };
+  if ($filterFacetRail) {
+    Object.entries(facetActive).forEach(([key, isOn]) => {
+      const dot = $filterFacetRail.querySelector(`[data-facet-count="${key}"]`);
+      if (dot) dot.classList.toggle('hidden', !isOn);
+    });
+  }
+
+  const hasAnyFilter = Object.values(facetActive).some(Boolean) || activeListOccasion !== 'all';
+  if ($filterResetBtn) $filterResetBtn.classList.toggle('hidden', !hasAnyFilter);
+
+  if ($filterApplyBtn) {
+    const count = getFilteredWatchlistItems().length;
+    $filterApplyBtn.textContent = `${count} Titel anzeigen`;
+  }
+}
+
+function resetAllFilters() {
+  activeFilter = 'all';
+  activeService = null;
+  activeSort = 'added';
+  activeListOccasion = 'all';
+  activeGenre = 'all';
+  activeRuntime = 'all';
+  activeMood = 'all';
+  renderWatchlist();
+}
+
+// ---- Render: Watchlist ----
+function renderWatchlist() {
+  // WL-23 Raeum-Vertrag: BEIDE Card-Ziele raeumen, sonst stapeln Re-Renders.
+  $watchlist.querySelectorAll('.card, .count-badge').forEach(el => el.remove());
+  $seenGrid.querySelectorAll('.card').forEach(el => el.remove());
+
+  const filtered = getFilteredWatchlistItems();
 
   // WL-23: strikt zweiwertiger Split — truthy watched -> gesehen, alles
   // andere (auch undefined) bleibt offen. Kein drittes Bucket.
@@ -1514,9 +1699,11 @@ function renderWatchlist() {
   renderTonightFocus();
   renderWeekStrip();
   updateFilterPill();
+  updateFilterSheetUi();
   syncOccasionStrip();
   updateViewCounts();
   updateMobileJumpPill();
+  renderMiniActiveBar();
   if (inspectedItemId) {
     const currentInspected = items.find(i => i.id === inspectedItemId);
     if (!currentInspected) closeDesktopInspector();
@@ -1697,17 +1884,136 @@ function renderSeenSection(seen) {
   }
 }
 
-// WL-23: Filter-Pille zeigt den aktiven Stand kompakt; Akzent bei Abweichung
+// WL-23 + #424 M13: Filter-Pille zeigt den aktiven Stand kompakt; Akzent bei Abweichung
 // vom Default (Alle · Neu).
 function updateFilterPill() {
   const typeLabel = activeFilter === 'movie' ? 'Filme' : activeFilter === 'tv' ? 'Serien' : 'Alle';
   let svcLabel = null;
   if (activeService === '__vorgemerkt__') svcLabel = 'Vorgemerkt';
   else if (activeService) svcLabel = SERVICES.find(s => s.id === activeService)?.name || null;
+  const genreLabel = activeGenre !== 'all' ? (GENRE_FACET_META[activeGenre]?.label || null) : null;
+  const runtimeLabel = activeRuntime !== 'all' ? (RUNTIME_FACET_LABELS[activeRuntime] || null) : null;
+  const moodLabel = activeMood !== 'all' ? (MOOD_FACET_LABELS[activeMood] || null) : null;
   const sortLabel = activeSort === 'rating' ? 'Bewertung' : activeSort === 'alpha' ? 'A–Z' : 'Neu';
-  $pillFilterValue.textContent = [typeLabel, svcLabel, sortLabel].filter(Boolean).join(' · ');
-  const isDefault = activeFilter === 'all' && !activeService && activeSort === 'added';
+  $pillFilterValue.textContent = [typeLabel, svcLabel, genreLabel, runtimeLabel, moodLabel, sortLabel].filter(Boolean).join(' · ');
+  const isDefault = activeFilter === 'all'
+    && !activeService
+    && activeSort === 'added'
+    && activeGenre === 'all'
+    && activeRuntime === 'all'
+    && activeMood === 'all';
   $pillFilter.classList.toggle('pill-active', !isDefault);
+}
+
+// Mobbin #424 M14: Floating Mini Active-Item Bar ("Weiter schauen / Trailer")
+function miniEntryKey(entry) {
+  if (!entry) return '';
+  return entry.itemId ? `item:${entry.itemId}` : `tmdb:${entry.type || 'movie'}:${entry.tmdbId || entry.title || ''}`;
+}
+
+function setMiniActiveItem(entry) {
+  if (!entry || !entry.title) return;
+  const normalized = {
+    itemId: entry.itemId || null,
+    tmdbId: entry.tmdbId || null,
+    type: entry.type || 'movie',
+    title: entry.title,
+    year: entry.year || '',
+    poster: entry.poster || null,
+    serviceId: entry.serviceId || null,
+    trailerKey: entry.trailerKey || null,
+    searchQuery: entry.searchQuery || null,
+    mode: entry.mode || 'watching',
+    updatedAt: Date.now(),
+  };
+  uiState.miniActive = normalized;
+  if (uiState.miniDismissedKey === miniEntryKey(normalized)) {
+    delete uiState.miniDismissedKey;
+  }
+  saveUiState();
+  renderMiniActiveBar();
+}
+
+function resolveMiniActiveCandidate() {
+  const saved = uiState && uiState.miniActive ? uiState.miniActive : null;
+  if (saved && saved.title) {
+    if (saved.itemId) {
+      const liveItem = items.find(i => i.id === saved.itemId);
+      if (liveItem && !liveItem.watched) {
+        return {
+          ...saved,
+          title: liveItem.title,
+          year: liveItem.year || saved.year,
+          poster: liveItem.poster || saved.poster,
+          serviceId: liveItem.serviceId ?? saved.serviceId,
+          mode: pinnedService(liveItem) ? 'pinned' : saved.mode,
+          _item: liveItem,
+        };
+      }
+      if (!liveItem && !saved.tmdbId) return null;
+    }
+    if (uiState.miniDismissedKey !== miniEntryKey(saved)) {
+      return saved;
+    }
+  }
+
+  const pinnedItem = items.find(i => !i.watched && !!pinnedService(i));
+  if (pinnedItem) {
+    const candidate = {
+      itemId: pinnedItem.id,
+      tmdbId: pinnedItem.tmdbId,
+      type: pinnedItem.type,
+      title: pinnedItem.title,
+      year: pinnedItem.year || '',
+      poster: pinnedItem.poster || null,
+      serviceId: pinnedItem.serviceId || null,
+      mode: 'pinned',
+      _item: pinnedItem,
+    };
+    if (uiState.miniDismissedKey !== miniEntryKey(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function renderMiniActiveBar() {
+  if (!$miniActiveBar) return;
+  const candidate = resolveMiniActiveCandidate();
+  if (!candidate) {
+    $miniActiveBar.classList.add('hidden');
+    if ($app) $app.classList.remove('has-mini-bar');
+    return;
+  }
+
+  $miniActiveBar.classList.remove('hidden');
+  if ($app) $app.classList.add('has-mini-bar');
+
+  const svc = candidate.serviceId ? SERVICES.find(s => s.id === candidate.serviceId) : null;
+  if ($miniActiveEyebrow) {
+    $miniActiveEyebrow.textContent = candidate.mode === 'trailer'
+      ? 'Trailer · Weiter'
+      : (candidate.mode === 'pinned' ? 'Angeheftet' : 'Weiter schauen');
+  }
+  if ($miniActiveTitle) $miniActiveTitle.textContent = candidate.title;
+  if ($miniActiveMeta) {
+    $miniActiveMeta.textContent = [
+      svc ? svc.name : null,
+      candidate.year || null,
+      candidate.type === 'tv' ? 'Serie' : 'Film',
+    ].filter(Boolean).join(' · ');
+  }
+  if ($miniActiveThumb) {
+    if (candidate.poster && typeof document.createElement === 'function') {
+      const img = document.createElement('img');
+      img.src = tmdbPoster(candidate.poster, 'w92');
+      img.alt = '';
+      img.loading = 'lazy';
+      $miniActiveThumb.replaceChildren(img);
+    } else {
+      $miniActiveThumb.textContent = '🎬';
+    }
+  }
 }
 
 function toggleCardShortlist(item) {
@@ -2012,6 +2318,7 @@ function addItem() {
     backdrop: selectedTmdb.backdrop_path,
     overview: selectedTmdb.overview || '',
     rating: selectedTmdb.vote_average ? Math.round(selectedTmdb.vote_average * 10) / 10 : null,
+    genreIds: Array.isArray(selectedTmdb.genre_ids) ? selectedTmdb.genre_ids : undefined,
     serviceId: selectedService,
     watched: false,
     addedAt: Date.now(),
@@ -2068,6 +2375,17 @@ async function openDetail(item) {
   activeDetailItem = item;
   let svc = SERVICES.find(s => s.id === item.serviceId);
   const useInspector = isDesktopInspectorMode();
+
+  setMiniActiveItem({
+    itemId: item.id,
+    tmdbId: item.tmdbId,
+    type: item.type,
+    title: item.title,
+    year: item.year,
+    poster: item.poster,
+    serviceId: item.serviceId,
+    mode: pinnedService(item) ? 'pinned' : 'watching',
+  });
 
   if (useInspector && $detailModal.classList.contains('open')) {
     closeDetailModal();
@@ -2373,6 +2691,16 @@ function pinService(item, id) {
   renderFilterBar();
   renderShortlist();
   renderWatchlist();
+  setMiniActiveItem({
+    itemId: item.id,
+    tmdbId: item.tmdbId,
+    type: item.type,
+    title: item.title,
+    year: item.year,
+    poster: item.poster,
+    serviceId: item.serviceId,
+    mode: 'pinned',
+  });
   refocusOpenerCard(item);
 }
 
@@ -2564,12 +2892,123 @@ function bindEvents() {
 
   $btnSave.addEventListener('click', addItem);
 
-  // ---- WL-23: Kompakt-Kopf, Sheet, Overlay, Gesehen ----
+  // ---- WL-23 + #424 M13: Kompakt-Kopf, 2-Pane <dialog> Sheet, Overlay, Gesehen ----
+  const bindDialogLightDismiss = (dlg, closeFn) => {
+    if (!dlg || typeof dlg.addEventListener !== 'function') return;
+    dlg.addEventListener('close', () => {
+      if (dlg.classList.contains('open')) {
+        dlg.classList.remove('open');
+        closeOverlay(dlg);
+      }
+    });
+    if (typeof HTMLDialogElement === 'undefined' || !('closedBy' in HTMLDialogElement.prototype)) {
+      const outside = (e) => {
+        if (typeof dlg.getBoundingClientRect !== 'function') return false;
+        const r = dlg.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let pressedOutside = false;
+      dlg.addEventListener('pointerdown', (e) => { pressedOutside = outside(e); });
+      dlg.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e)) closeFn(); });
+    }
+  };
+
   $pillFilter.addEventListener('click', openFilterSheet);
-  document.getElementById('filterClose').addEventListener('click', closeFilterSheet);
-  $filterModal.addEventListener('click', (e) => {
-    if (e.target === $filterModal) closeFilterSheet();
-  });
+  const $filterClose = document.getElementById('filterClose');
+  if ($filterClose) $filterClose.addEventListener('click', closeFilterSheet);
+  bindDialogLightDismiss($filterModal, closeFilterSheet);
+  bindDialogLightDismiss($detailModal, closeDetailModal);
+
+  if ($filterFacetRail) {
+    $filterFacetRail.addEventListener('click', (e) => {
+      const tab = e.target.closest('[data-facet]');
+      if (tab) setActiveFilterFacet(tab.dataset.facet);
+    });
+  }
+  if ($filterResetBtn) {
+    $filterResetBtn.addEventListener('click', resetAllFilters);
+  }
+  if ($filterApplyBtn) {
+    $filterApplyBtn.addEventListener('click', closeFilterSheet);
+  }
+  const $genreChips = document.getElementById('filterGenreChips');
+  if ($genreChips) {
+    $genreChips.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-genre]');
+      if (!btn) return;
+      const g = btn.dataset.genre || 'all';
+      activeGenre = g === 'all' ? 'all' : (activeGenre === g ? 'all' : g);
+      renderWatchlist();
+    });
+  }
+  const $runtimeChips = document.getElementById('filterRuntimeChips');
+  if ($runtimeChips) {
+    $runtimeChips.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-runtime]');
+      if (!btn) return;
+      const r = btn.dataset.runtime || 'all';
+      activeRuntime = r === 'all' ? 'all' : (activeRuntime === r ? 'all' : r);
+      renderWatchlist();
+    });
+  }
+  const $moodChips = document.getElementById('filterMoodChips');
+  if ($moodChips) {
+    $moodChips.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mood]');
+      if (!btn) return;
+      const m = btn.dataset.mood || 'all';
+      activeMood = m === 'all' ? 'all' : (activeMood === m ? 'all' : m);
+      renderWatchlist();
+    });
+  }
+
+  if ($miniActiveOpenBtn) {
+    $miniActiveOpenBtn.addEventListener('click', () => {
+      const cand = resolveMiniActiveCandidate();
+      if (!cand) return;
+      if (cand._item) {
+        openDetail(cand._item);
+      } else if (cand.tmdbId) {
+        openTrailerModal({
+          title: cand.title,
+          year: cand.year,
+          type: cand.type,
+          tmdbId: cand.tmdbId,
+          trailerKey: cand.trailerKey || null,
+          searchQuery: cand.searchQuery || null,
+          magItem: findMagazineItem(`${cand.type}_${cand.tmdbId}`) || null,
+        });
+      }
+    });
+  }
+  if ($miniActiveTrailerBtn) {
+    $miniActiveTrailerBtn.addEventListener('click', () => {
+      const cand = resolveMiniActiveCandidate();
+      if (!cand) return;
+      if (cand._item) {
+        openTrailerForWatchlistItem(cand._item);
+      } else {
+        openTrailerModal({
+          title: cand.title,
+          year: cand.year,
+          type: cand.type,
+          tmdbId: cand.tmdbId,
+          trailerKey: cand.trailerKey || null,
+          searchQuery: cand.searchQuery || null,
+          magItem: findMagazineItem(`${cand.type}_${cand.tmdbId}`) || null,
+        });
+      }
+    });
+  }
+  if ($miniActiveCloseBtn) {
+    $miniActiveCloseBtn.addEventListener('click', () => {
+      const cand = resolveMiniActiveCandidate();
+      if (cand) uiState.miniDismissedKey = miniEntryKey(cand);
+      delete uiState.miniActive;
+      saveUiState();
+      renderMiniActiveBar();
+    });
+  }
 
   $pillWoche.addEventListener('click', () => switchMainView('discover'));
   if ($tabList) $tabList.addEventListener('click', () => switchMainView('list'));
@@ -3443,6 +3882,7 @@ function switchMainView(view) {
   if ($occStrip) $occStrip.classList.toggle('hidden', next !== 'list');
   renderWeekStrip();
   updateMobileJumpPill();
+  renderMiniActiveBar();
 
   if (next === 'discover') {
     renderDiscoverView();
@@ -3841,9 +4281,32 @@ function renderDiscoverView() {
   const hero = pickSpotlightItem(filtered);
   const heroKey = hero ? hero.key : null;
 
+  const ts = (magazine && magazine.taste_summary) || {};
+  const seedAnchors = (Array.isArray(ts.seed_titles) && ts.seed_titles.length > 0)
+    ? ts.seed_titles.slice(0, 2)
+    : items.filter(i => !i.watched).slice(0, 2).map(i => i.title).filter(Boolean);
+  const topGenres = Array.isArray(ts.top_genres) ? ts.top_genres.slice(0, 2) : [];
+  const activeProvSvc = activeMagProvider && activeMagProvider !== 'all' && activeMagProvider !== '__upcoming__'
+    ? SERVICES.find(s => s.id === activeMagProvider)
+    : null;
+  const contextParts = [];
+  if (seedAnchors.length > 0) contextParts.push(`wie ${seedAnchors.join(' & ')}`);
+  if (topGenres.length > 0) contextParts.push(`Fokus ${topGenres.join(' · ')}`);
+  if (activeProvSvc) contextParts.push(`bei ${activeProvSvc.name}`);
+  const contextDetailText = contextParts.length > 0
+    ? contextParts.join(' · ')
+    : 'Abgestimmt auf deine gespeicherten Titel & Dienste';
+  const contextLineHtml = filtered.length > 0
+    ? `
+      <div class="mag-context-frame" role="note" aria-label="Empfehlungskontext">
+        <span class="mag-context-kicker">Passend zu deinen Favoriten</span>
+        <span class="mag-context-detail">${esc(contextDetailText)}</span>
+      </div>`
+    : '';
+
   const railDefs = [
     { id: 'neu', icon: '🔥', title: 'Blockbuster & Neu im Abo', sub: 'Frisch gestartet bei deinen Diensten' },
-    { id: 'entdeckt', icon: '🎯', title: 'Aus deiner Liste gelernt', sub: 'Direkt aus deinen Favoriten abgeleitet' },
+    { id: 'entdeckt', icon: '🎯', title: 'Aus deiner Liste gelernt', sub: 'Passend zu deinen Favoriten abgeleitet' },
     { id: 'demnaechst', icon: '🗓️', title: 'Demnächst vormerken', sub: 'Kommende Neustarts zum Vorab-Speichern' },
   ];
 
@@ -3853,7 +4316,10 @@ function renderDiscoverView() {
     return `
       <section class="mag-rail-section" data-rail="${def.id}">
         <div class="mag-rail-head">
-          <h3 class="mag-rail-title">${def.icon} ${esc(def.title)}</h3>
+          <div class="mag-rail-head-copy">
+            <h3 class="mag-rail-title">${def.icon} ${esc(def.title)}</h3>
+            <span class="mag-rail-desc">${esc(def.sub)}</span>
+          </div>
           <span class="mag-rail-sub">${secItems.length} ${secItems.length === 1 ? 'Tipp' : 'Tipps'}</span>
         </div>
         <div class="mag-rail-grid">
@@ -3867,6 +4333,7 @@ function renderDiscoverView() {
     ${providerBarHtml}
     ${promptHtml}
     ${collectionsHtml}
+    ${contextLineHtml}
     ${hero ? spotlightHeroHtml(hero) : ''}
     ${railsHtml}`;
 }
@@ -4007,13 +4474,29 @@ function closeMagazineModal(opts) {
 }
 
 function openFilterSheet() {
+  if (!$filterModal) return;
+  setActiveFilterFacet(activeFilterFacet);
+  updateFilterSheetUi();
   $filterModal.classList.add('open');
+  if (typeof $filterModal.showModal === 'function') {
+    if (!$filterModal.open) $filterModal.showModal();
+  } else if (typeof $filterModal.setAttribute === 'function') {
+    $filterModal.setAttribute('open', '');
+  }
   openOverlay($filterModal, () => { const c = document.getElementById('filterClose'); if (c) c.focus(); });
 }
 
 function closeFilterSheet() {
-  $filterModal.classList.remove('open');
-  closeOverlay($filterModal);
+  if (!$filterModal) return;
+  if ($filterModal.open && typeof $filterModal.close === 'function') {
+    $filterModal.close();
+  } else if (typeof $filterModal.removeAttribute === 'function') {
+    $filterModal.removeAttribute('open');
+  }
+  if ($filterModal.classList.contains('open')) {
+    $filterModal.classList.remove('open');
+    closeOverlay($filterModal);
+  }
 }
 
 function maybeAutoOpenMagazine() {
@@ -4083,6 +4566,20 @@ async function openTrailerModal({ title, year, type, tmdbId, trailerKey, searchQ
   if ($title) $title.textContent = `${title || 'Trailer'} — Trailer`;
   $stage.innerHTML = '<div class="trailer-fallback"><div class="loading-spinner"></div><span>Trailer wird geladen…</span></div>';
   $footer.replaceChildren();
+
+  const existingMiniMatch = items.find((x) => x.tmdbId === tmdbId && x.type === type);
+  setMiniActiveItem({
+    itemId: existingMiniMatch ? existingMiniMatch.id : null,
+    tmdbId,
+    type,
+    title,
+    year,
+    poster: (existingMiniMatch && existingMiniMatch.poster) || (magItem && magItem.poster_path) || null,
+    serviceId: existingMiniMatch ? existingMiniMatch.serviceId : null,
+    trailerKey: trailerKey || null,
+    searchQuery: searchQuery || null,
+    mode: 'trailer',
+  });
 
   const hadUnderlyingModal = ($detailModal && $detailModal.classList.contains('open'))
     || ($magazineModal && $magazineModal.classList.contains('open'));
@@ -4516,6 +5013,8 @@ async function addFromMagazine(it, opts = {}) {
       backdrop: it.backdrop_path,
       overview: it.overview || '',
       rating: it.rating || null,
+      genres: Array.isArray(it.genres) ? it.genres : undefined,
+      runtime: it.runtime || undefined,
       serviceId: magProviders.flat[0],
       watched: false,
       addedAt: Date.now(),
