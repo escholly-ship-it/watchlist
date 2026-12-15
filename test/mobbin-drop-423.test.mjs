@@ -150,8 +150,8 @@ function loadDrop423Context({ desktop = false } = {}) {
   return ctx;
 }
 
-test('Mobbin #423: HTML, CSS und SW enthalten W14-Inspektor, <dialog>, /-Suche, W16-Fokus-Karte, v19 und 48px-Touchziele', () => {
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v19';/);
+test('Mobbin #423: HTML, CSS und SW enthalten W14-Inspektor, <dialog>, /-Suche, W16-Fokus-Karte, v20 und 48px-Touchziele', () => {
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v20';/);
   assert.match(HTML_SRC, /<dialog\s+class="detail-dialog"\s+id="detailModal"\s+closedby="any"/);
   assert.doesNotMatch(HTML_SRC, /<dialog[^>]*role="dialog"/);
   assert.match(HTML_SRC, /id="detailInspector"/);
