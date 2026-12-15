@@ -443,11 +443,11 @@ body {
 }
 
 .filter-chip.active {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: var(--primary-dark);
+  background: var(--surface-4);
+  border-color: rgba(173, 198, 255, 0.45);
+  color: var(--text);
   font-weight: 600;
-  box-shadow: 0 2px 10px rgba(77, 142, 255, 0.2);
+  box-shadow: none;
 }
 
 .filter-chip.service-chip {
@@ -1104,25 +1104,26 @@ body {
   min-height: 48px;
   padding: 10px 18px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(77, 142, 255, 0.4);
-  background: var(--surface-2);
-  color: var(--primary-light);
+  border: none;
+  background: linear-gradient(135deg, var(--primary-light), var(--primary));
+  color: var(--primary-dark);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: 700;
   font-family: inherit;
   cursor: pointer;
   touch-action: manipulation;
-  transition: background 0.2s, border-color 0.2s;
+  box-shadow: 0 4px 16px rgba(77, 142, 255, 0.28);
+  transition: transform 0.2s, box-shadow 0.2s;
 }
 
-.btn-empty-key:hover {
-  background: var(--surface-4);
-  border-color: var(--primary);
+@media (hover: hover) and (pointer: fine) {
+  .btn-empty-key:hover {
+    box-shadow: 0 6px 22px rgba(77, 142, 255, 0.42);
+    transform: translateY(-1px);
+  }
 }
 
 .btn-empty-key:active {
-  background: var(--surface-4);
-  border-color: var(--primary);
   transform: scale(0.98);
 }
 
@@ -3152,9 +3153,9 @@ body.is-offline {
 }
 
 .view-tab.active {
-  background: linear-gradient(135deg, var(--primary-light), var(--primary));
-  color: var(--primary-dark);
-  box-shadow: 0 2px 10px rgba(77, 142, 255, 0.28);
+  background: var(--surface-4);
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--primary);
 }
 
 .view-tab-spark {
@@ -3163,7 +3164,7 @@ body.is-offline {
 }
 
 .view-tab.active .view-tab-spark {
-  color: var(--primary-dark);
+  color: var(--tertiary);
 }
 
 .live-tab-dot {
@@ -3209,8 +3210,8 @@ body.is-offline {
 }
 
 .view-tab.active .view-tab-badge {
-  background: rgba(0, 26, 64, 0.18);
-  color: var(--primary-dark);
+  background: var(--surface-6);
+  color: var(--text);
 }
 
 /* Wenn Für-Dich-Hub, Live- oder 20:15-Tab aktiv ist, Listen-Bereiche sauber ausblenden */
@@ -4609,12 +4610,13 @@ body.is-offline {
     background: var(--surface-3);
   }
   .occasion-strip .occ-btn[aria-pressed="true"] {
-    background: var(--primary);
-    color: var(--primary-dark);
+    background: var(--surface-4);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px rgba(173, 198, 255, 0.35);
   }
   .occasion-strip .occ-btn[aria-pressed="true"] .occ-icon {
-    background: rgba(0, 26, 64, 0.16);
-    color: var(--primary-dark);
+    background: var(--surface-6);
+    color: var(--primary-light);
   }
   .occasion-strip .occ-lbl {
     font-size: 0.75rem;
@@ -4679,8 +4681,9 @@ body.is-offline {
 }
 
 .occ-btn[aria-pressed="true"] .occ-icon {
-  background: var(--primary);
-  color: var(--primary-dark);
+  background: var(--surface-6);
+  color: var(--primary-light);
+  box-shadow: inset 0 0 0 1px rgba(173, 198, 255, 0.35);
 }
 
 .occ-lbl {

@@ -191,7 +191,7 @@ function loadDrop424Context({ desktop = false } = {}) {
 }
 
 test('Mobbin #424: HTML und CSS enthalten M13 2-Pane-<dialog>, M14 Mini-Bar und M11 Kontext-Rahmen ohne rohe env()-Streufunde', () => {
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v19';/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v20';/);
   assert.match(HTML_SRC, /<dialog\s+class="filter-dialog"\s+id="filterModal"\s+closedby="any"/);
   assert.doesNotMatch(HTML_SRC, /<dialog[^>]*id="filterModal"[^>]*role="dialog"/);
   assert.match(HTML_SRC, /id="filterFacetRail"/);
