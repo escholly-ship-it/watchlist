@@ -74,6 +74,6 @@ test('Horizontale Scroll-Leisten sichern 16 px Rand-Schutzzone via scroll-paddin
   }
 });
 
-test('Service Worker Cache-Version ist auf v20 angehoben', () => {
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v20';/);
+test('Service Worker Cache-Version ist auf v21 angehoben', () => {
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v21';/);
 });
