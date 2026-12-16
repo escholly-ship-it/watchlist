@@ -17,9 +17,12 @@
   --primary-light: #adc6ff;
   --primary-dark: #001a40;
 
-  /* Tertiary (Orange — accents) */
+  /* Tertiary / S4 180°-Temperatur-Kontrast (Warmes Bernstein auf Nachtblau) */
   --tertiary: #ffb786;
   --tertiary-strong: #df7412;
+  --cta-warm: #f59e0b;
+  --cta-warm-hover: #fbbf24;
+  --cta-warm-ink: #140b02;
 
   /* Text */
   --text: #dae2fd;
@@ -192,7 +195,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.3s;
+  transition: opacity 0.2s ease, color 0.2s ease;
 }
 .sync-indicator.idle { opacity: 0; }
 .sync-indicator.syncing { color: var(--text-muted); animation: spin 1s linear infinite; opacity: 1; }
@@ -255,7 +258,7 @@ body {
   justify-content: center;
   cursor: pointer;
   touch-action: manipulation;
-  transition: all 0.2s;
+  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .btn-key:hover {
@@ -270,8 +273,9 @@ body {
 }
 
 .btn-key.has-key {
-  color: var(--primary-light);
-  border-color: rgba(77, 142, 255, 0.35);
+  color: var(--cta-warm);
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.08);
 }
 
 .btn-add {
@@ -279,20 +283,21 @@ body {
   height: 48px;
   border-radius: var(--radius-pill);
   border: none;
-  background: linear-gradient(135deg, var(--primary-light), var(--primary));
-  color: var(--primary-dark);
+  background: var(--cta-warm);
+  color: var(--cta-warm-ink);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   touch-action: manipulation;
-  transition: all 0.2s;
-  box-shadow: 0 4px 16px rgba(77, 142, 255, 0.3);
+  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 0 4px 16px rgba(245, 158, 11, 0.32);
 }
 
 .btn-add:hover {
-  box-shadow: 0 6px 24px rgba(77, 142, 255, 0.45);
-  transform: scale(1.05);
+  background: var(--cta-warm-hover);
+  box-shadow: 0 6px 22px rgba(245, 158, 11, 0.44);
+  transform: scale(1.04);
 }
 
 .btn-add:active {
@@ -426,7 +431,7 @@ body {
   font-weight: 600;
   cursor: pointer;
   touch-action: manipulation;
-  transition: all 0.2s;
+  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
   font-family: inherit;
 }
 
@@ -3017,15 +3022,17 @@ body.is-offline {
   min-height: 48px;
   min-width: 48px;
   padding-inline: var(--space-4);
-  border: 1px solid currentColor;
+  border: none;
   border-radius: 999px;
-  background: transparent;
-  color: inherit;
+  background: var(--cta-warm);
+  color: var(--cta-warm-ink);
   font: inherit;
+  font-weight: 700;
   cursor: pointer;
   touch-action: manipulation;
+  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.sync-banner-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.sync-banner-btn:focus-visible { outline: 2px solid var(--cta-warm-hover); outline-offset: 2px; }
 
 .loading-state {
   grid-column: 1 / -1;
@@ -4953,8 +4960,9 @@ body.is-offline {
   font-weight: 700;
 }
 .week-card-pill.is-new {
-  background: var(--primary);
-  color: var(--primary-dark);
+  background: rgba(11, 19, 38, 0.88);
+  color: var(--primary-light);
+  border: 1px solid rgba(173, 198, 255, 0.24);
 }
 .week-card-pill.is-seen {
   background: var(--surface-5);
@@ -5247,12 +5255,14 @@ body.is-offline {
   transition: transform 0.14s ease, background 0.16s ease;
 }
 .tonight-open-btn {
-  background: var(--primary);
-  color: var(--primary-dark);
+  background: var(--surface-4);
+  color: var(--primary-light);
+  border: 1px solid rgba(173, 198, 255, 0.24);
 }
 .tonight-open-btn:hover,
 .tonight-open-btn:focus-visible {
-  background: var(--primary-light);
+  background: var(--surface-5);
+  color: var(--text);
 }
 .tonight-next-btn {
   background: var(--surface-4);

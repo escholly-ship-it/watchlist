@@ -19,7 +19,8 @@
 // v17 (MagentaTV/RTL+ Kuendigung): RTL HD via Sky Stream/Sky Go, Joyn fuer Sat.1/ProSieben
 // v18 (Mobbin Web Drop #423): W14 Desktop-Detail-Inspektor + Header-Suche ('/') + W16 Heute-Abend-Fokus-Karte
 // v20 (S1-S3): Ruhige Tabs/Filter per Surface-Elevation, Blau exklusiv auf + und Empty-CTA
-const CACHE_VERSION = 'v20';
+// v21 (S4/S6/E1 Welle 2): 180°-Temperatur-Kontrast (Warm-Bernstein exklusiv auf + & Sync-CTA), gedämpfte Fokus-Badges
+const CACHE_VERSION = 'v21';
 const SHELL_CACHE = `watchlist-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `watchlist-runtime-${CACHE_VERSION}`;
 
