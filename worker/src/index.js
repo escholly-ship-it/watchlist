@@ -1337,7 +1337,7 @@ function extractAnchorSeeds(watchlist, sample) {
   for (const s of sample || []) {
     if (s && s.tmdb_id) sampleTitleByKey.set(`${s.type || 'movie'}_${s.tmdb_id}`, s.title);
   }
-  const ranked = valid.slice().sort((a, b) => {
+  const ranked = valid.toSorted((a, b) => {
     const sa = a.shortlist != null ? (100 - Number(a.shortlist)) : (a.watched ? 50 : 10);
     const sb = b.shortlist != null ? (100 - Number(b.shortlist)) : (b.watched ? 50 : 10);
     if (sb !== sa) return sb - sa;
@@ -2296,19 +2296,15 @@ function parseChannelScheduleHtml(html, chCfg, nowMin) {
 }
 
 async function fetchTextTimeout(url, timeoutMs = LIVE_TV_FETCH_TIMEOUT_MS) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const resp = await fetch(url, {
       headers: { 'User-Agent': LIVE_TV_BROWSER_UA, Accept: 'application/xml,text/xml,text/html,application/json,*/*' },
-      signal: ctrl.signal,
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!resp.ok) return null;
     return await resp.text();
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 

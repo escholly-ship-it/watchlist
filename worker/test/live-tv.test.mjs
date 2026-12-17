@@ -2,6 +2,7 @@
 // Lauf: node --test worker/test/live-tv.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import worker from '../src/index.js';
 
 const OWNER = 'o'.repeat(40);
@@ -275,4 +276,31 @@ test('GET /live-tv faellt sauber auf Paket-B RSS-Eintraege zurueck wenn HTML-Sei
   assert.ok(body.primetime.some((x) => x.channel === 'Das Erste' && x.title === 'Die Kanzlei'));
   assert.ok(body.primetime.some((x) => x.channel === 'ZDF' && x.title === 'Champions League'));
   assert.equal(body.primetime.some((x) => /sky cinema|kinowelt/i.test(x.channel)), false);
+});
+
+test('Worker nutzt AbortSignal.timeout in fetchTextTimeout, toSorted in extractAnchorSeeds und faengt Timeouts sauber ab', async () => {
+  const src = fs.readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
+  const fetchFnMatch = src.match(/async function fetchTextTimeout[\s\S]*?\n\}/);
+  assert.ok(fetchFnMatch, 'fetchTextTimeout im Worker gefunden');
+  assert.ok(fetchFnMatch[0].includes('AbortSignal.timeout('));
+  assert.equal(fetchFnMatch[0].includes('new AbortController('), false);
+
+  const seedFnMatch = src.match(/function extractAnchorSeeds[\s\S]*?\n\}/);
+  assert.ok(seedFnMatch, 'extractAnchorSeeds im Worker gefunden');
+  assert.ok(seedFnMatch[0].includes('valid.toSorted('));
+  assert.equal(seedFnMatch[0].includes('valid.slice().sort('), false);
+
+  const { e } = makeEnv();
+  const seenSignals = [];
+  globalThis.fetch = async (u, init = {}) => {
+    seenSignals.push(init.signal);
+    const err = new DOMException('The operation timed out.', 'TimeoutError');
+    throw err;
+  };
+  const res = await worker.fetch(new Request('https://w/live-tv', { headers: { 'X-API-Key': OWNER } }), e, {});
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.ok(seenSignals.length > 0);
+  assert.ok(seenSignals.every((s) => s instanceof AbortSignal));
 });
