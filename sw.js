@@ -24,7 +24,8 @@
 // v23 (R2c Responsive + Weiterleiten): Container Queries, Inspector-Resize-Sync & iMessage-Share
 // v24 (Cache-Freshness + Mobile 3-Spalten + Scroll-Hilfe): Network-First fuer CSS/JS, ?v=24 App-Shell & controllerchange-Reload
 // v25 (Responsive-Konsolidierung 640/960): Einklappbare Mobile-Suche (<480px), zentriertes Dock, Auto-Hide Mini-Bar
-const CACHE_VERSION = 'v25';
+// v26 (iOS-PWA Forensik-Fix): <dialog>-Transform-Reset, Action-Row Spezifitaet, Safe-Top-Schutz & Scroll-Reset
+const CACHE_VERSION = 'v26';
 const SHELL_CACHE = `watchlist-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `watchlist-runtime-${CACHE_VERSION}`;
 const MAX_RUNTIME_ENTRIES = 180;
@@ -39,9 +40,9 @@ async function trimCache(cache, maxEntries = MAX_RUNTIME_ENTRIES) {
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
-  './style.css?v=25',
-  './sync-merge.js?v=25',
-  './app.js?v=25',
+  './style.css?v=26',
+  './sync-merge.js?v=26',
+  './app.js?v=26',
   './manifest.json',
   './favicon-16.png',
   './favicon-32.png',

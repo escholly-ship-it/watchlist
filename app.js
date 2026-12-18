@@ -423,6 +423,15 @@ const $btnSave = document.getElementById('btnSave');
 let lastFocused = null;
 const _trapHandlers = new WeakMap(); // overlayEl -> keydown handler (for clean removal)
 
+function resetOverlayScroll(overlayEl) {
+  if (!overlayEl) return;
+  overlayEl.scrollTop = 0;
+  if (typeof overlayEl.querySelector === 'function') {
+    const $inner = overlayEl.querySelector('.modal');
+    if ($inner) $inner.scrollTop = 0;
+  }
+}
+
 // Overlay oeffnen: Hintergrund inert, Trap-Listener registrieren, Fokus setzen.
 function openOverlay(overlayEl, focusTarget){
   lastFocused = document.activeElement;
@@ -520,6 +529,7 @@ function openSyncModal() {
   $syncKeyError.classList.add('hidden');
   updateSyncKeyUi();
   $syncModal.classList.add('open');
+  resetOverlayScroll($syncModal);
   openOverlay($syncModal, () => $syncKeyInput.focus());
 }
 
@@ -2847,6 +2857,7 @@ async function openDetail(item) {
     inspectedItemId = item.id;
     $detailInspector.classList.remove('hidden');
     $listWorkspace.classList.add('has-inspector');
+    if ($detailInspectorContent) $detailInspectorContent.scrollTop = 0;
     document.querySelectorAll('.card.is-selected').forEach((el) => el.classList.remove('is-selected'));
     document.querySelectorAll(`.card[data-id="${CSS.escape(item.id)}"]`).forEach((el) => el.classList.add('is-selected'));
   } else {
@@ -2856,6 +2867,7 @@ async function openDetail(item) {
     } else {
       $detailModal.setAttribute('open', '');
     }
+    resetOverlayScroll($detailModal);
     openOverlay($detailModal, () => { if ($closeBtn) $closeBtn.focus(); });
   }
 
@@ -3026,6 +3038,7 @@ function openPinSheet(item) {
   document.getElementById('pinGridFree').innerHTML = SERVICES.filter(s => s.free).map(s => pinChipHtml(s, current)).join('');
   pinPrevFocus = lastFocused;
   $pinModal.classList.add('open');
+  resetOverlayScroll($pinModal);
   openOverlay($pinModal, () => { const c = $pinModal.querySelector('.pin-chip'); if (c) c.focus(); });
 }
 
@@ -3114,6 +3127,7 @@ function openAddModal(prefillQuery) {
   }
   resetAddModal();
   $addModal.classList.add('open');
+  resetOverlayScroll($addModal);
   openOverlay($addModal, null);
   if (typeof prefillQuery === 'string' && prefillQuery.trim()) {
     const q = prefillQuery.trim();
@@ -4930,6 +4944,7 @@ function openMagazineItemDetail(key) {
     </div>`;
 
   $magazineModal.classList.add('open');
+  resetOverlayScroll($magazineModal);
   openOverlay($magazineModal, () => {
     const c = document.getElementById('magazineModalClose');
     if (c) c.focus();

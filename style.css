@@ -1272,7 +1272,7 @@ h1, h2, h3, .detail-title {
   position: fixed;
   inset: 0;
   z-index: 200;
-  padding-inline: var(--safe-left) var(--safe-right);
+  padding: calc(var(--safe-top) + 12px) var(--safe-right) 0 var(--safe-left);
   background: rgba(6, 14, 32, 0.8);
   display: flex;
   align-items: flex-end;
@@ -1297,7 +1297,7 @@ h1, h2, h3, .detail-title {
 .modal {
   width: 100%;
   max-width: 480px;
-  max-height: 92dvh;
+  max-height: min(92dvh, calc(100dvh - var(--safe-top) - 16px));
   background: var(--surface-5);
   border-radius: var(--radius-card) var(--radius-card) 0 0;
   overflow-y: auto;
@@ -1313,10 +1313,11 @@ h1, h2, h3, .detail-title {
 @media (min-width: 640px) {
   .modal-overlay {
     align-items: center;
+    padding-bottom: calc(var(--safe-bottom) + 16px);
   }
   .modal {
     border-radius: var(--radius-card);
-    max-height: 85dvh;
+    max-height: min(85dvh, calc(100dvh - var(--safe-top) - 32px));
   }
 }
 
@@ -1955,10 +1956,12 @@ h1, h2, h3, .detail-title {
   flex-wrap: wrap;
   gap: var(--space-2);
 }
-/* gleichbreite, gleich hohe Sekundaer-Buttons; max-content statt Quetschen */
-.detail-actions-row > * {
-  flex: 1 1 0;
+/* gleichbreite, gleich hohe Sekundaer-Buttons; echte Breite pro Label ohne Quetschen */
+.detail-actions-row > button,
+.detail-actions-row > a {
+  flex: 1 1 auto;
   min-width: max-content;
+  white-space: nowrap;
 }
 
 .btn-watched {
@@ -4212,9 +4215,11 @@ body.is-offline {
   flex-wrap: wrap;
 }
 
-.mag-detail-row > * {
-  flex: 1 1 0;
+.mag-detail-row > button,
+.mag-detail-row > a {
+  flex: 1 1 auto;
   min-width: max-content;
+  white-space: nowrap;
 }
 
 /* Inline YouTube Trailer Modal */
@@ -5070,11 +5075,12 @@ dialog.detail-dialog {
   border: none;
   width: 100%;
   max-width: 100%;
-  max-height: 90dvh;
+  max-height: min(90dvh, calc(100dvh - var(--safe-top) - 16px));
   border-radius: var(--radius-card) var(--radius-card) 0 0;
   background: var(--surface-5);
   color: var(--text);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 dialog.detail-dialog:modal {
   overscroll-behavior: contain;
@@ -5087,15 +5093,20 @@ dialog.detail-dialog::backdrop {
 dialog.detail-dialog .detail-modal {
   width: 100%;
   max-width: none;
+  max-height: none;
   margin: 0;
   border-radius: 0;
   box-shadow: none;
   background: transparent;
+  overflow: visible;
+  transform: none;
+  transition: none;
 }
 @media (min-width: 960px) {
   dialog.detail-dialog {
     margin: auto;
     max-width: min(980px, 92vw);
+    max-height: min(88dvh, calc(100dvh - var(--safe-top) - 32px));
     border-radius: var(--radius-card);
   }
 }
@@ -5111,7 +5122,7 @@ dialog.filter-dialog {
   border: none;
   width: 100%;
   max-width: 100%;
-  max-height: 88dvh;
+  max-height: min(88dvh, calc(100dvh - var(--safe-top) - 16px));
   border-radius: var(--radius-card) var(--radius-card) 0 0;
   background: var(--surface-5);
   color: var(--text);
@@ -5130,7 +5141,7 @@ dialog.filter-dialog .filter-sheet {
   flex-direction: column;
   width: 100%;
   max-width: none;
-  max-height: 88dvh;
+  max-height: min(88dvh, calc(100dvh - var(--safe-top) - 16px));
   margin: 0;
   border-radius: 0;
   box-shadow: none;
