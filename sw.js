@@ -20,9 +20,18 @@
 // v18 (Mobbin Web Drop #423): W14 Desktop-Detail-Inspektor + Header-Suche ('/') + W16 Heute-Abend-Fokus-Karte
 // v20 (S1-S3): Ruhige Tabs/Filter per Surface-Elevation, Blau exklusiv auf + und Empty-CTA
 // v21 (S4/S6/E1 Welle 2): 180°-Temperatur-Kontrast (Warm-Bernstein exklusiv auf + & Sync-CTA), gedämpfte Fokus-Badges
-const CACHE_VERSION = 'v21';
+// v22 (R2b Obsidian Editorial): Stale-While-Revalidate fuer App-Shell-Assets + LRU-Cap fuer RUNTIME_CACHE
+const CACHE_VERSION = 'v22';
 const SHELL_CACHE = `watchlist-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `watchlist-runtime-${CACHE_VERSION}`;
+const MAX_RUNTIME_ENTRIES = 180;
+
+async function trimCache(cache, maxEntries = MAX_RUNTIME_ENTRIES) {
+  const keys = await cache.keys();
+  if (keys.length <= maxEntries) return;
+  const excess = keys.length - maxEntries;
+  await Promise.all(keys.slice(0, excess).map((k) => cache.delete(k)));
+}
 
 const APP_SHELL_ASSETS = [
   './',
@@ -86,26 +95,31 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Same-origin static assets (CSS, JS, Icons, Manifest) -> Network-first, fallback to cache
-  //    (so a new index.html never runs with an old app.js; cache: 'no-cache' umgeht den 10-Minuten-HTTP-Cache von Pages)
+  // 2. Same-origin static assets (CSS, JS, Icons, Manifest) -> Stale-While-Revalidate
+  //    Sofort-Start aus dem Cache, waehrend frische Assets im Hintergrund aktualisiert werden.
   if (url.origin === self.location.origin) {
     event.respondWith(
       caches.open(SHELL_CACHE).then(async (cache) => {
-        try {
-          const response = await fetch(request, { cache: 'no-cache' });
-          if (response && response.ok) {
-            cache.put(request, response.clone()).catch(() => {});
-          }
-          return response;
-        } catch (_) {
-          return (await cache.match(request, { ignoreSearch: true })) || new Response('', { status: 504 });
+        const cached = await cache.match(request, { ignoreSearch: true });
+        const networkPromise = fetch(request)
+          .then((response) => {
+            if (response && response.ok) {
+              cache.put(request, response.clone()).catch(() => {});
+            }
+            return response;
+          })
+          .catch(() => null);
+        if (cached) {
+          event.waitUntil(networkPromise);
+          return cached;
         }
+        return (await networkPromise) || new Response('', { status: 504 });
       })
     );
     return;
   }
 
-  // 3. Google Fonts & TMDB Poster/Logo images -> Cache-First (with background populate)
+  // 3. Google Fonts & TMDB Poster/Logo images -> Cache-First (mit bounded LRU-Cap)
   if (
     url.hostname === 'fonts.googleapis.com' ||
     url.hostname === 'fonts.gstatic.com' ||
@@ -118,7 +132,10 @@ self.addEventListener('fetch', (event) => {
         try {
           const response = await fetch(request);
           if (response && (response.ok || response.type === 'opaque')) {
-            cache.put(request, response.clone()).catch(() => {});
+            cache
+              .put(request, response.clone())
+              .then(() => trimCache(cache, MAX_RUNTIME_ENTRIES))
+              .catch(() => {});
           }
           return response;
         } catch (_) {

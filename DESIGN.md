@@ -1,13 +1,14 @@
-# Design-System: Nachtblau Cinematic
+# Design-System: Watchlist („Obsidian Cinema & Daylight Utility“)
 
-Führende Quellen sind [GEMINI.md](GEMINI.md), [README.md](README.md) und der Projekt-Skill `@watchlist`. Die visuelle Referenz liegt direkt im Code (`style.css` & `app.js`):
+Führende Quellen sind [GEMINI.md](GEMINI.md), [README.md](README.md) und der Projekt-Skill `@watchlist`. Die visuelle Referenz liegt direkt im Code (`style.css`, `index.html` & `app.js`):
 
-- **Farben (`style.css`, `:root`):**
-  - Flächenhierarchie `--surface-0` (`#060e20`) bis `--surface-6` (`#31394d`) über Hintergrund `#0b1326` (`--surface-1`)
-  - Primary `--primary` (`#4d8eff`) und Text `--text` (`#dae2fd`, kein reines Weiß)
-  - **S4 180°-Temperatur-Kontrast (Warm-Bernstein):** `--cta-warm: #f59e0b`, `--cta-warm-hover: #fbbf24`, `--cta-warm-ink: #140b02` exklusiv für Haupt-CTAs (`+`, Sync)
-- **Layout-Prinzipien:** Strikte **No-Line-Rule** (Trennung über Flächenstufen und Abstand, keine Rahmenlinien), `4px`-Abstands- und Radiusskala (`--space-1` bis `--space-6`, `--radius-*`), Safe-Area-Tokens (`--wl-native-safe-*`).
-- **Anbieter-Farben:** `SERVICES` in `app.js`.
-- **Schriften:** `Inter` (Interface) und `Outfit 900` (Wortmarke und Magazin-Titel), eingebunden in `index.html`.
-
-Bei Abweichung gilt der Code. Neue sichtbare UI-Entwürfe entstehen im 3-Varianten-Trichter (`V1`, `V2`, `V3` mit Google Stitch / lokalem `vergleich.html`) und werden vor dem Bau per Klickkarte freigegeben.
+- **Zwei-Stufen-Farbsystem (Obsidian Dark Default + 1-Tap Daylight Utility):**
+  - **Obsidian Dark (`:root`):** `--bg: #000000`, `--surface-0: #000000`, `--surface-1: #0d0e12`, `--surface-2: #181a22`, `--surface-3: #222633`, `--surface-4: #2b3040`, `--text: #f4f6fa`, `--text-muted: #a6aec0`, `--text-dim: #98a0b3`, `--primary: #ffffff`, `--primary-dark: #090a0d`, `--cta-warm: #f59e0b`, `--cta-warm-ink: #140b02`, `--green: #46d369`.
+  - **Daylight Utility (`html[data-theme="light"]`):** `--bg: #f6f5f1`, `--surface-1: #ffffff`, `--surface-2: #eae8e1`, `--surface-3: #dcd9d0`, `--text: #12151c`, `--text-muted: #4b5465`, `--text-dim: #555e6f`, `--primary: #1d4ed8`, `--primary-dark: #ffffff`, `--cta-warm: #d97706`, `--cta-warm-ink: #ffffff`, `--card-shadow: 0 2px 10px rgba(18, 21, 28, 0.06)`.
+- **Layout- & Ergonomie-Prinzipien (`R2b · Obsidian Editorial`):**
+  - Strikte **No-Line-Rule** (Trennung über Flächenstufen & Abstand) und **Zero Blur-Stack** (keine gestapelten `backdrop-filter`-Ebenen).
+  - **First-Viewport-Garantie (`390×844` & `1440×900`):** 1-Zeilen-Abend-Tipp (`#tonightFocusSection`), einzeilige Filter-/Dichte-Leiste (`#occasionStrip` inkl. **Poster | Liste** Umschalter) und sofortiges Poster-Raster ab `y <= 215 px`; `#shortlistSection` und `#weekStripSection` folgen ruhig unterhalb des Rasters.
+  - **Mobile Daumen-Dock (`.mobile-bottom-dock`):** 5er-Leiste unten (`Liste · Für dich · + · Live · 20:15`) unter `760 px`; Desktop-Tabs & `+ Hinzufügen` oben ab `760 px` mit nicht-blockierendem Detail-Inspektor (`>= 960 px`).
+  - **Touch- & Typo-Standard:** Alle interaktiven Ziele `>= 48×48 px`, `touch-action: manipulation`, Safe-Area-Tokens (`--wl-native-safe-*`), lesbare Typografie (`>= 13 px`).
+- **Schriften:** `Space Grotesk` (`600/700`) für Wortmarke und Überschriften, `Inter` (`400–700`, `tabular-nums`) für UI & Laufzeiten.
+- **Sync & Quick-Flow:** 1-Tap Schnell-Merken direkt in Suchergebnissen (`< 5 s`), Inline-Dienst-Pinning im Detail-Sheet/Inspektor ohne Zweitmodal-Sprung, Zero-CLS-Start (`#emptyState.hidden` bis Sync-Ende) und Stale-While-Revalidate (`sw.js` `v22`).

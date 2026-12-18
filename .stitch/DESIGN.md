@@ -1,27 +1,22 @@
-# Design System: Watchlist („Nachtblau Cinematic“)
+# Design System: Watchlist („Obsidian Cinema & Daylight Utility“)
 **Quelle Business DNA:** `DESIGN.md`, `style.css` & `index.html`
-**Ziel-Plattformen:** Mobile First (`390×844 px`), Web Desktop (`>= 960 px` / `1440 px`), PWA (`sw.js`) + TV-Companion (`Philips 55OLED706`)
+**Ziel-Plattformen:** Mobile First (`390×844 px`), Web Desktop (`>= 960 px` / `1440 px`), PWA (`sw.js` `v22`) + TV-Companion (`Philips 55OLED706`)
 
 ## 1. Atmosphäre & Charakter
-Kinoreife dunkle Nachtblau-Oberfläche mit sechs abgestuften Surface-Tiefen ohne harte Kastenränder. Kaltes Mitternachtsblau trägt die Katalog- und Wochen-Magazin-Ruhe, während ein 180°-Bernstein-Akzent gezielt den einen Hauptknopf (`+`) und Sync-Aktionen leuchten lässt.
+Zwei-Welten-Ergonomie auf gemeinsamer Token-Grammatik:
+- **Standard-Modus „True-OLED Obsidian“ (`#000000`):** Echtes Tiefschwarz als ruhige Leinwand auf iPhone OLED und Philips 55OLED706 Ambilight-TV. Film- und Serienposter tragen die Farbe; weiße Primär-Pillen (`#FFFFFF` / `#090A0D`) und warmes Bernstein (`#F59E0B` exklusiv für `+`, Live-Status & Fokus) setzen sofortige Blickanker.
+- **Tageslicht-Modus (`html[data-theme="light"]`, 1-Tap-Umschalter):** Warmes Papier (`#F6F5F1`) mit reinen weißen Flächen (`#FFFFFF`) und Kobaltblau (`#1D4ED8`) für schnelles Merken unterwegs bei Tageslicht.
 
 ## 2. Semantische Farbpalette
-- **Abgestufte Nachtblau-Flächen (`--surface-0` bis `--surface-6`)** (`#060E20`, `#0B1326` Body `60 %`, `#131B2E` Sektionen, `#171F33` Karten `30 %`, `#222A3D`, `#2D3449` Modals, `#31394D` Header).
-- **Bernstein-CTA (`--cta-warm`, `--cta-warm-ink`, `--tertiary`)** (`#F59E0B` mit dunkler Tinte `#140B02`, `#DF7412`, `#FFB786`): `S4`-180°-Gegenfarbe für `+`/Sync-Primär-CTAs (`<= 10 %`).
-- **Sekundäres Lichtblau (`--primary`, `--primary-light`)** (`#4D8EFF`, `#ADC6FF`): Aktive Auswahl-Markierungen (`2 px`), Focus-Rings und Links.
-- **Schrift (`--text`, `--text-muted`, `--text-dim`)** (`#DAE2FD`, `#C2C6D6`, `#9AA0B2`) und **Status (`--green`, `--danger`)** (`#46D369`, `#FF7A7A`).
+- **Obsidian Dark:** `--bg: #000000`, `--surface-1: #0D0E12`, `--surface-2: #181A22`, `--surface-3: #222633`, `--surface-4: #2B3040`, `--text: #F4F6FA`, `--text-muted: #A6AEC0`, `--text-dim: #98A0B3`, `--primary: #FFFFFF`, `--primary-dark: #090A0D`, `--cta-warm: #F59E0B`, `--cta-warm-ink: #140B02`, `--green: #46D369`.
+- **Daylight Utility:** `--bg: #F6F5F1`, `--surface-1: #FFFFFF`, `--surface-2: #EAE8E1`, `--surface-3: #DCD9D0`, `--text: #12151C`, `--text-muted: #4B5465`, `--text-dim: #555E6F`, `--primary: #1D4ED8`, `--primary-dark: #FFFFFF`, `--cta-warm: #D97706`, `--cta-warm-ink: #FFFFFF`.
 
 ## 3. Typografie-Hierarchie
-- **Display & Magazin-Titel:** `Outfit` (`900`), kraftvolle Wortmarke und Wochen-Magazin-Köpfe.
-- **UI & Listen:** `Inter` (`400–700`, `tabular-nums` für Laufzeiten und Episoden).
+- **Display & Titel:** `Space Grotesk` (`600/700`), klare Wortmarke, Bereichsköpfe und Hero-Titel.
+- **UI & Listen:** `Inter` (`400–700`, `tabular-nums` für Zeiten, Bewertungen und Zähler); Web-UI-Minimum `13 px`, TV-Minimum `14 sp`.
 
-## 4. Geometrie, Abstände & Ecken-Charakter
-- **Radien:** Karten `24 px` (`1.5rem`), Poster `16 px` (`1rem`), Inputs/Pills `9999px` / `24 px`, innere Elemente `8–12 px`.
-- **Native-App- & TV-Readiness:** Touch-Ziele `>= 48×48 px`, `16 px` Rand-Schutzzone, Safe-Area `--safe-*`, schwebende `M14`-Mini-Leiste, `M13` 2-Spalten-Facetten-Filter-`<dialog>`, `M11` Kontextzeilen, strikte API-Kompatibilität zu `WatchlistStage.java` (Android TV).
-
-## 5. Tiefe, Licht & Elevation
-- Tiefenwirkung entsteht über gestaffelte Nachtblau-Flächen (`#060E20` → `#31394D`) statt harter Rahmen (`--ghost: rgba(66, 71, 84, 0.2)`).
-
-## 6. Motion, Video & Google-Flow-Übergabe (`Omni 1.2 Flash` + Blender)
-- **Licht- & Materialstimmung:** Gedimmtes Wohnzimmer-OLED-Licht auf tiefem Mitternachtsblau mit warmem Kino-Bernstein.
-- **Bewegung:** Schneller Wochenstrip- und Filterwechsel (`INP <= 200 ms`), `touch-action: manipulation`, ruhige `S6`-Hierarchie.
+## 4. Geometrie, Abstände & Interaktion (`R2b · Obsidian Editorial`)
+- **No-Line-Rule & Zero Blur-Stack:** `0` Kastenrahmen, `0` gestapelte `backdrop-filter`-Layer. Trennung über Flächenstufen, Abstand (`16 px` Rand-Schutzzone) und dezente Tageslicht-Elevation.
+- **First-Viewport-Garantie (`390×844`):** 1-Zeilen-Abend-Tipp (`52 px`), einzeilige Anlass-/Dichte-Leiste (**Poster | Liste**) und direktes Poster-Raster ab `y <= 215 px`; **Shortlist** und **Diese Woche** liegen unterhalb des Rasters.
+- **Mobile Daumen-Dock + Native-App-Readiness:** Touch-Ziele `>= 48×48 px`, `touch-action: manipulation`, Safe-Area `--safe-*`, Daumen-Bottom-Dock (`Liste · Für dich · + · Live · 20:15`), `1-Tap` Schnell-Merken (`< 5 s`), Inline-Dienst-Pinning ohne Modal-Hopping, 2-Pane-Facetten-Filter-`<dialog>` mit Zählern und `5-Spalten` Live-/20:15-Raster ab `1120 px`.
+- **TV-Kompatibilität:** API-kompatibel zu `WatchlistStage.java` / `WatchlistClient.java` (Philips `55OLED706/12`).

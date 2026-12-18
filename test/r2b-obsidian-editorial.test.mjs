@@ -1,0 +1,217 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const HTML_SRC = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const CSS_SRC = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+const APP_SRC = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+const SW_SRC = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+const MERGE_SRC = fs.readFileSync(path.join(ROOT, 'sync-merge.js'), 'utf8');
+
+function loadR2bContext({ desktop = false } = {}) {
+  const elements = new Map();
+  const makeEl = (id = '', tagName = 'div') => {
+    const classes = new Set();
+    const attrs = new Map();
+    const listeners = new Map();
+    let html = '';
+    let value = '';
+    const el = {
+      id,
+      tagName: tagName.toUpperCase(),
+      dataset: {},
+      style: { setProperty() {} },
+      children: [],
+      disabled: false,
+      open: false,
+      get value() { return value; },
+      set value(v) { value = String(v); },
+      get className() { return [...classes].join(' '); },
+      set className(v) {
+        classes.clear();
+        String(v || '').split(/\s+/).filter(Boolean).forEach((k) => classes.add(k));
+      },
+      classList: {
+        add(...c) { c.forEach((k) => classes.add(k)); },
+        remove(...c) { c.forEach((k) => classes.delete(k)); },
+        toggle(k, force) {
+          if (force === undefined) {
+            if (classes.has(k)) { classes.delete(k); return false; }
+            classes.add(k); return true;
+          }
+          if (force) classes.add(k); else classes.delete(k);
+          return !!force;
+        },
+        contains(k) { return classes.has(k); },
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      removeAttribute(k) { attrs.delete(k); },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      removeEventListener() {},
+      dispatch(type, evt = {}) {
+        (listeners.get(type) || []).forEach((fn) => fn({ preventDefault() {}, stopPropagation() {}, ...evt }));
+      },
+      click() { el.dispatch('click', { target: el }); },
+      focus() {},
+      blur() {},
+      showModal() { el.open = true; },
+      close() { el.open = false; },
+      querySelector(sel) {
+        if (sel === '.detail-modal') return getEl('detailModalInner');
+        if (sel === '#detailProviders') return getEl('detailProviders');
+        if (sel === '#detailHead') return getEl('detailHead');
+        if (sel === '#detailPinNote') return getEl('detailPinNote');
+        if (sel === '#detailPinSlot') return getEl('detailPinSlot');
+        if (sel === '#detailUnpinSlot') return getEl('detailUnpinSlot');
+        if (sel === '#detailInlinePinPanel') return getEl('detailInlinePinPanel');
+        if (sel === '.detail-close') return null;
+        if (sel.startsWith('[data-facet-count=')) {
+          const k = sel.match(/="([^"]+)"/)?.[1] || '';
+          return getEl(`facetDot_${k}`);
+        }
+        return makeEl('', 'button');
+      },
+      querySelectorAll(sel) {
+        if (sel === '[data-dock-view]') {
+          return ['list', 'discover', 'live', 'primetime'].map((v) => {
+            const b = getEl(`dockTab_${v}`);
+            b.dataset.dockView = v;
+            return b;
+          });
+        }
+        if (sel === '.card, .count-badge') {
+          return el.children.filter((c) => c.classList.contains('card') || c.classList.contains('count-badge'));
+        }
+        return [];
+      },
+      insertBefore(node) { if (node) node._parent = el; el.children.push(node); return node; },
+      append(...c) { c.forEach((x) => { if (x) x._parent = el; }); el.children.push(...c); },
+      appendChild(c) { if (c) c._parent = el; el.children.push(c); return c; },
+      replaceChildren(...c) { c.forEach((x) => { if (x) x._parent = el; }); el.children = [...c]; html = ''; },
+      remove() {
+        if (el._parent) el._parent.children = el._parent.children.filter((c) => c !== el);
+      },
+      closest() { return null; },
+      get innerHTML() { return html; },
+      set innerHTML(v) { html = String(v ?? ''); },
+      get textContent() { return html; },
+      set textContent(v) { html = String(v ?? ''); },
+    };
+    return el;
+  };
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, makeEl(id));
+    return elements.get(id);
+  };
+  const storage = new Map();
+  const docEl = { dataset: {} };
+  const ctx = {
+    console, setTimeout, clearTimeout, URL, URLSearchParams, Intl, Map, Set, WeakMap, AbortController,
+    CSS: { escape: (s) => String(s) },
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    navigator: { platform: desktop ? 'MacIntel' : 'iPhone', maxTouchPoints: desktop ? 0 : 5 },
+    window: {
+      location: { origin: 'https://example.test', pathname: '/', search: '?key=' + 't'.repeat(32), hash: '', href: 'https://example.test/' },
+      history: { replaceState() {} },
+      matchMedia: (q) => ({ matches: q === '(min-width: 960px)' ? desktop : false, addEventListener() {} }),
+    },
+    document: {
+      documentElement: docEl,
+      activeElement: null,
+      body: makeEl('body'),
+      getElementById: getEl,
+      querySelector: () => makeEl(),
+      querySelectorAll: () => [],
+      createElement: (t) => makeEl('', t),
+      addEventListener() {},
+    },
+    fetch: async () => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        results: {
+          'movie:999': {
+            best: { service: 'netflix', link: 'https://www.netflix.com/title/1', direct: true },
+            alternatives: [],
+            rentOnly: [],
+          },
+        },
+      }),
+    }),
+  };
+  ctx.window.navigator = ctx.navigator;
+  ctx.window.document = ctx.document;
+  ctx.window.localStorage = ctx.localStorage;
+  ctx.location = ctx.window.location;
+  ctx._getEl = getEl;
+
+  vm.createContext(ctx);
+  vm.runInContext(MERGE_SRC, ctx);
+  vm.runInContext(APP_SRC.replace(/\ninit\(\);\s*$/, '\n'), ctx);
+  return ctx;
+}
+
+test('R2b: HTML/CSS/SW setzen Zero-CLS, Zero-Blur, defer, Daumen-Dock & SWR v22 um', () => {
+  assert.match(HTML_SRC, /<div class="empty-state hidden" id="emptyState">/);
+  assert.match(HTML_SRC, /<script defer src="sync-merge\.js"><\/script>/);
+  assert.match(HTML_SRC, /<script defer src="app\.js"><\/script>/);
+  assert.match(HTML_SRC, /id="mobileBottomDock"/);
+  assert.match(HTML_SRC, /id="btnThemeToggle"/);
+  assert.match(HTML_SRC, /id="btnListDensity"/);
+  assert.match(HTML_SRC, /id="activeFilterChips"/);
+  assert.doesNotMatch(CSS_SRC, /backdrop-filter/);
+  assert.match(CSS_SRC, /\.mobile-bottom-dock/);
+  assert.match(CSS_SRC, /\.watchlist\.is-compact/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v22';/);
+  assert.match(SW_SRC, /event\.waitUntil\(networkPromise\)/);
+  assert.match(SW_SRC, /trimCache\(cache, MAX_RUNTIME_ENTRIES\)/);
+});
+
+test('R2b: Theme-Umschalter, Kompakt-Liste, 1-Tap-Quick-Add, Inline-Pin & Dock synchronisieren sauber', async () => {
+  const ctx = loadR2bContext({ desktop: false });
+  ctx.bindEvents();
+
+  assert.equal(ctx.getActiveTheme(), 'dark');
+  ctx.toggleTheme();
+  assert.equal(ctx.getActiveTheme(), 'light');
+  assert.equal(ctx.document.documentElement.dataset.theme, 'light');
+  assert.equal(ctx._getEl('themeColorMeta').getAttribute('content'), '#f6f5f1');
+  ctx.toggleTheme();
+  assert.equal(ctx.getActiveTheme(), 'dark');
+  assert.equal(ctx._getEl('themeColorMeta').getAttribute('content'), '#000000');
+
+  ctx._getEl('btnListDensity').click();
+  assert.equal(ctx._getEl('watchlist').classList.contains('is-compact'), true);
+  assert.equal(ctx._getEl('btnListDensity').textContent, 'Poster');
+
+  await ctx.quickAddSearchResult({
+    id: 999,
+    media_type: 'movie',
+    title: 'Schnelltest',
+    release_date: '2025-05-01',
+    poster_path: '/p.jpg',
+    vote_average: 8.2,
+  });
+  const saved = vm.runInContext(`items.find(i => i.tmdbId === 999)`, ctx);
+  assert.ok(saved);
+  assert.equal(saved.serviceId, 'netflix');
+
+  ctx.refreshDetailPin(saved);
+  assert.match(ctx._getEl('detailPinSlot').innerHTML, /detailInlinePinPanel/);
+
+  ctx.switchMainView('live');
+  assert.equal(ctx._getEl('dockTab_live').classList.contains('active'), true);
+  assert.equal(ctx._getEl('dockTab_list').classList.contains('active'), false);
+});

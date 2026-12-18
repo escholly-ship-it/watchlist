@@ -329,6 +329,12 @@ const $miniActiveTitle = document.getElementById('miniActiveTitle');
 const $miniActiveMeta = document.getElementById('miniActiveMeta');
 const $miniActiveTrailerBtn = document.getElementById('miniActiveTrailerBtn');
 const $miniActiveCloseBtn = document.getElementById('miniActiveCloseBtn');
+const $btnThemeToggle = document.getElementById('btnThemeToggle');
+const $btnFilterMob = document.getElementById('btnFilterMob');
+const $btnListDensity = document.getElementById('btnListDensity');
+const $activeFilterChips = document.getElementById('activeFilterChips');
+const $mobileBottomDock = document.getElementById('mobileBottomDock');
+const $btnDockAdd = document.getElementById('btnDockAdd');
 const $magazineModal = document.getElementById('magazineModal');
 const $magazineModalBody = document.getElementById('magazineModalBody');
 const $trailerModal = document.getElementById('trailerModal');
@@ -340,16 +346,56 @@ const $seenGrid = document.getElementById('seenGrid');
 // WL-23: UI-Zustand nur lokal je Geraet — bewusst NICHT im Sync
 // (pushToServer serialisiert ausschliesslich { items }).
 const UI_KEY = 'watchlist_ui';
+const THEME_KEY = 'watchlist_theme';
 function loadUiState() {
   try {
-    return { seenOpen: false, ...JSON.parse(lsGet(UI_KEY) || '{}') };
+    return { seenOpen: false, compactList: false, ...JSON.parse(lsGet(UI_KEY) || '{}') };
   } catch (_) {
-    return { seenOpen: false };
+    return { seenOpen: false, compactList: false };
   }
 }
 let uiState = loadUiState();
 function saveUiState() {
   lsSet(UI_KEY, JSON.stringify(uiState));
+}
+
+function getActiveTheme() {
+  return lsGet(THEME_KEY) === 'light' ? 'light' : 'dark';
+}
+
+function applyTheme(theme = getActiveTheme()) {
+  const isLight = theme === 'light';
+  if (document.documentElement) {
+    if (document.documentElement.dataset) {
+      if (isLight) document.documentElement.dataset.theme = 'light';
+      else delete document.documentElement.dataset.theme;
+    }
+  }
+  const meta = document.getElementById('themeColorMeta');
+  if (meta && typeof meta.setAttribute === 'function') {
+    meta.setAttribute('content', isLight ? '#f6f5f1' : '#000000');
+  }
+  if ($btnThemeToggle) {
+    $btnThemeToggle.setAttribute('aria-pressed', String(isLight));
+    $btnThemeToggle.title = isLight ? 'Zum Obsidian-Dunkelmodus wechseln' : 'Zum Tageslicht-Modus wechseln';
+  }
+}
+
+function toggleTheme() {
+  const next = getActiveTheme() === 'light' ? 'dark' : 'light';
+  lsSet(THEME_KEY, next);
+  applyTheme(next);
+}
+
+function applyListDensity() {
+  const compact = !!uiState.compactList;
+  if ($watchlist) $watchlist.classList.toggle('is-compact', compact);
+  if ($seenGrid) $seenGrid.classList.toggle('is-compact', compact);
+  if ($btnListDensity) {
+    $btnListDensity.setAttribute('aria-pressed', String(compact));
+    $btnListDensity.textContent = compact ? 'Poster' : 'Liste';
+    $btnListDensity.title = compact ? 'Zur Poster-Wand wechseln' : 'Zur Kompakt-Liste wechseln';
+  }
 }
 const $addModal = document.getElementById('addModal');
 const $detailModal = document.getElementById('detailModal');
@@ -395,7 +441,7 @@ function closeOverlay(overlayEl, restoreFocus = true){
 }
 
 function setBackgroundInert(on){
-  document.querySelectorAll('#app > header, #app > #pillRow, #app > #discoverView, #app > #liveView, #app > #tonightFocusSection, #app > #weekStripSection, #app > #shortlistSection, #app > #listWorkspace, #app > #watchlist, #app > #seenSection, #app > #miniActiveBar, #app > #mobileJumpPill').forEach(el => { if(on) el.setAttribute('inert',''); else el.removeAttribute('inert'); });
+  document.querySelectorAll('#app > header, #app > #pillRow, #app > #discoverView, #app > #liveView, #app > #tonightFocusSection, #app > #weekStripSection, #app > #shortlistSection, #app > #listWorkspace, #app > #watchlist, #app > #seenSection, #app > #miniActiveBar, #app > #mobileJumpPill, #app > #mobileBottomDock').forEach(el => { if(on) el.setAttribute('inert',''); else el.removeAttribute('inert'); });
 }
 
 function focusables(root){
@@ -412,6 +458,8 @@ function trapTab(e, root){
 
 // ---- Init ----
 async function init() {
+  applyTheme();
+  applyListDensity();
   registerServiceWorker();
   setupOfflineAndInstallUi();
   loadItemsLocal();
@@ -1522,7 +1570,9 @@ function getFilteredWatchlistItems() {
     filtered = filtered.filter(i => i.serviceId === activeService);
   }
 
-  if (activeListOccasion === 'mediathek') {
+  if (activeListOccasion === 'shortlist') {
+    filtered = filtered.filter(i => isOnShortlist(i.id));
+  } else if (activeListOccasion === 'mediathek') {
     filtered = filtered.filter(i => FREE_SERVICE_IDS.has(i.serviceId));
   } else if (activeListOccasion === 'top') {
     filtered = filtered.filter(i => (Number(i.rating) || 0) >= 7.5);
@@ -1595,20 +1645,23 @@ function updateFilterSheetUi() {
   syncChipGroup('filterRuntimeChips', 'data-runtime', activeRuntime);
   syncChipGroup('filterMoodChips', 'data-mood', activeMood);
 
-  const facetActive = {
-    anbieter: activeFilter !== 'all' || !!activeService || activeSort !== 'added',
-    genre: activeGenre !== 'all',
-    laufzeit: activeRuntime !== 'all',
-    stimmung: activeMood !== 'all',
+  const facetCounts = {
+    anbieter: (activeFilter !== 'all' ? 1 : 0) + (activeService ? 1 : 0) + (activeSort !== 'added' ? 1 : 0),
+    genre: activeGenre !== 'all' ? 1 : 0,
+    laufzeit: activeRuntime !== 'all' ? 1 : 0,
+    stimmung: activeMood !== 'all' ? 1 : 0,
   };
   if ($filterFacetRail) {
-    Object.entries(facetActive).forEach(([key, isOn]) => {
+    Object.entries(facetCounts).forEach(([key, count]) => {
       const dot = $filterFacetRail.querySelector(`[data-facet-count="${key}"]`);
-      if (dot) dot.classList.toggle('hidden', !isOn);
+      if (dot) {
+        dot.textContent = count > 0 ? String(count) : '';
+        dot.classList.toggle('hidden', count === 0);
+      }
     });
   }
 
-  const hasAnyFilter = Object.values(facetActive).some(Boolean) || activeListOccasion !== 'all';
+  const hasAnyFilter = Object.values(facetCounts).some((n) => n > 0) || activeListOccasion !== 'all';
   if ($filterResetBtn) $filterResetBtn.classList.toggle('hidden', !hasAnyFilter);
 
   if ($filterApplyBtn) {
@@ -1690,11 +1743,13 @@ function renderWatchlist() {
       }
     }
 
-    open.forEach(item => {
-      $watchlist.appendChild(createCard(item));
+    open.forEach((item, idx) => {
+      $watchlist.appendChild(createCard(item, idx));
     });
   }
 
+  applyListDensity();
+  renderActiveFilterChips();
   renderSeenSection(seen);
   renderTonightFocus();
   renderWeekStrip();
@@ -1742,7 +1797,79 @@ function getTonightCandidates() {
   });
 }
 
-// W16: Ruhige "Heute Abend"-Fokus-Karte (1 kuratierter Top-Pick + Laufzeit/Anbieter + Nächster Tipp)
+function renderActiveFilterChips() {
+  if (!$activeFilterChips) return;
+  $activeFilterChips.replaceChildren();
+  if (activeMainView !== 'list') {
+    $activeFilterChips.classList.add('hidden');
+    return;
+  }
+  const chips = [];
+  if (quickSearchQuery.trim()) {
+    chips.push({
+      label: `Suche: „${quickSearchQuery.trim()}“`,
+      clear: () => {
+        quickSearchQuery = '';
+        if ($quickSearchInput) $quickSearchInput.value = '';
+        if ($quickSearchClear) $quickSearchClear.classList.add('hidden');
+        if ($quickSearchKbd) $quickSearchKbd.classList.remove('hidden');
+      },
+    });
+  }
+  if (activeFilter !== 'all') {
+    chips.push({
+      label: activeFilter === 'movie' ? 'Filme' : 'Serien',
+      clear: () => { activeFilter = 'all'; },
+    });
+  }
+  if (activeService) {
+    const svcName = activeService === '__vorgemerkt__'
+      ? 'Vorgemerkt'
+      : (SERVICES.find((s) => s.id === activeService)?.name || activeService);
+    chips.push({ label: svcName, clear: () => { activeService = null; } });
+  }
+  if (activeListOccasion === 'shortlist') {
+    chips.push({ label: '★ Shortlist', clear: () => { activeListOccasion = 'all'; } });
+  } else if (activeListOccasion === 'mediathek') {
+    chips.push({ label: 'Mediathek', clear: () => { activeListOccasion = 'all'; } });
+  } else if (activeListOccasion === 'top') {
+    chips.push({ label: 'Top ★', clear: () => { activeListOccasion = 'all'; } });
+  }
+  if (activeGenre !== 'all') {
+    chips.push({ label: (typeof GENRE_FACET_META !== 'undefined' && GENRE_FACET_META[activeGenre]?.label) || activeGenre, clear: () => { activeGenre = 'all'; } });
+  }
+  if (activeRuntime !== 'all') {
+    chips.push({ label: (typeof RUNTIME_FACET_LABELS !== 'undefined' && RUNTIME_FACET_LABELS[activeRuntime]) || activeRuntime, clear: () => { activeRuntime = 'all'; } });
+  }
+  if (activeMood !== 'all') {
+    chips.push({ label: (typeof MOOD_FACET_LABELS !== 'undefined' && MOOD_FACET_LABELS[activeMood]) || activeMood, clear: () => { activeMood = 'all'; } });
+  }
+  if (activeSort !== 'added') {
+    chips.push({
+      label: activeSort === 'rating' ? 'Bewertung' : 'A–Z',
+      clear: () => { activeSort = 'added'; },
+    });
+  }
+  if (chips.length === 0) {
+    $activeFilterChips.classList.add('hidden');
+    return;
+  }
+  $activeFilterChips.classList.remove('hidden');
+  chips.forEach((c) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'active-filter-chip';
+    btn.setAttribute('aria-label', `${c.label} entfernen`);
+    btn.innerHTML = `<span>${esc(c.label)}</span><span class="active-filter-chip-x" aria-hidden="true">×</span>`;
+    btn.addEventListener('click', () => {
+      c.clear();
+      renderWatchlist();
+    });
+    $activeFilterChips.appendChild(btn);
+  });
+}
+
+// W16 / R2b: Kompakter 1-Zeilen-Abend-Tipp
 function renderTonightFocus() {
   if (!$tonightFocusSection || !$tonightFocusCard) return;
   const candidates = getTonightCandidates();
@@ -1757,31 +1884,19 @@ function renderTonightFocus() {
   const durationBadge = pick.runtime
     ? `${pick.runtime} Min.`
     : (pick.type === 'tv' ? 'Serie' : 'Film');
-  const providerBadgeHtml = svc
-    ? `<span class="tonight-focus-badge">${svcInlineLogoHtml(svc)}<span>${esc(svc.name)}</span></span>`
-    : `<span class="tonight-focus-badge">${esc(vorgemerktBadgeText(pick))}</span>`;
-  const countSuffix = candidates.length > 1 ? ` · Tipp ${idx + 1} von ${candidates.length}` : '';
+  const svcName = svc ? svc.name : vorgemerktBadgeText(pick);
+  const countSuffix = candidates.length > 1 ? ` ${idx + 1}/${candidates.length}` : '';
 
   $tonightFocusSection.classList.remove('hidden');
   $tonightFocusCard.innerHTML = `
     <div class="tonight-focus-lead">
-      ${pick.poster
-        ? `<img class="tonight-focus-thumb" src="${tmdbPoster(pick.poster, 'w185')}" alt="" loading="lazy">`
-        : `<div class="tonight-focus-thumb-empty" aria-hidden="true">🎬</div>`
-      }
-      <div class="tonight-focus-info">
-        <div class="tonight-focus-eyebrow">Heute Abend${esc(countSuffix)}</div>
-        <h2 class="tonight-focus-title">${esc(pick.title)}</h2>
-        <div class="tonight-focus-badges">
-          <span class="tonight-focus-badge">${esc(durationBadge)}</span>
-          ${pick.year ? `<span class="tonight-focus-badge">${esc(pick.year)}</span>` : ''}
-          ${providerBadgeHtml}
-        </div>
-      </div>
+      <span class="tonight-focus-eyebrow">Abend-Tipp${esc(countSuffix)}</span>
+      <h2 class="tonight-focus-title">${esc(pick.title)}</h2>
+      <span class="tonight-focus-meta-line">${esc(durationBadge)} · ${esc(svcName)}</span>
     </div>
     <div class="tonight-focus-actions">
-      <button type="button" class="tonight-open-btn" id="tonightOpenBtn">▶ Öffnen</button>
-      <button type="button" class="tonight-next-btn" id="tonightNextBtn"${candidates.length <= 1 ? ' disabled' : ''}>Nächster Tipp</button>
+      <button type="button" class="tonight-open-btn" id="tonightOpenBtn" aria-label="Abend-Tipp öffnen">▶ Öffnen</button>
+      <button type="button" class="tonight-next-btn" id="tonightNextBtn" aria-label="Nächster Tipp"${candidates.length <= 1 ? ' disabled' : ''}>↻</button>
     </div>
   `;
 
@@ -2052,7 +2167,7 @@ function toggleItemWatched(item) {
   if (item.watched) showUndoBar(`„${item.title}" als geschaut markiert`, () => undoWatched(item.id, before));
 }
 
-function createCard(item) {
+function createCard(item, index = 99) {
   const card = document.createElement('article');
   card.className = 'card' + (item.watched ? ' watched' : '') + (inspectedItemId === item.id ? ' is-selected' : '');
   card.dataset.id = item.id;
@@ -2064,11 +2179,14 @@ function createCard(item) {
   const openLabel = `${item.title} öffnen${pinned ? ', Dienst von dir gesetzt' : ''}`;
   const shortLabel = onShort ? `${item.title} von Shortlist entfernen` : `${item.title} zur Shortlist hinzufügen`;
   const watchedLabel = item.watched ? `${item.title} als nicht gesehen markieren` : `${item.title} als geschaut markieren`;
+  const posterLoadAttrs = index < 4
+    ? 'loading="eager" fetchpriority="high"'
+    : 'loading="lazy" decoding="async"';
 
   card.innerHTML = `
     <div class="card-media">
       ${item.poster
-        ? `<img class="card-poster" src="${tmdbPoster(item.poster)}" srcset="${posterSrcset(item.poster)}" sizes="${POSTER_SIZES}" alt="${escAttr(item.title)}" loading="lazy">`
+        ? `<img class="card-poster" src="${tmdbPoster(item.poster)}" srcset="${posterSrcset(item.poster)}" sizes="${POSTER_SIZES}" alt="${escAttr(item.title)}" ${posterLoadAttrs}>`
         : `<div class="card-no-poster">🎬</div>`
       }
       <button type="button" class="card-open-trigger" aria-label="${escAttr(openLabel)}"></button>
@@ -2136,6 +2254,54 @@ function renderSearchError(kind, retry) {
   btn.focus();
 }
 
+async function quickAddSearchResult(result) {
+  if (!result) return;
+  const tmdbType = getTypeTag(result);
+  const exists = items.find(i => i.tmdbId === result.id && i.type === tmdbType);
+  if (exists) {
+    closeAddModal();
+    openDetail(exists);
+    return;
+  }
+  const title = getTitle(result);
+  const now = Date.now();
+  const item = {
+    id: now.toString(36) + Math.random().toString(36).substring(2, 6),
+    tmdbId: result.id,
+    title,
+    year: getYear(result),
+    type: tmdbType,
+    poster: result.poster_path || null,
+    backdrop: result.backdrop_path || null,
+    overview: result.overview || '',
+    rating: result.vote_average ? Math.round(result.vote_average * 10) / 10 : null,
+    genreIds: Array.isArray(result.genre_ids) ? result.genre_ids : undefined,
+    serviceId: null,
+    watched: false,
+    addedAt: now,
+    updatedAt: now,
+    providers: null,
+  };
+  items.unshift(item);
+  saveItems();
+  closeAddModal();
+  renderFilterBar();
+  renderWatchlist();
+  showAutoAddToast(`„${title}“ gemerkt`, 'info');
+
+  try {
+    const prov = await fetchProviders(item.tmdbId, item.type, item.title);
+    if (prov && items.includes(item)) {
+      const changed = applyProviders(item, prov);
+      if (changed) {
+        saveItems();
+        renderFilterBar();
+        renderWatchlist();
+      }
+    }
+  } catch (_) {}
+}
+
 function renderSearchResults(results) {
   if (results === null) {
     $searchResults.innerHTML = '<div class="search-loading">Suche...</div>';
@@ -2147,26 +2313,38 @@ function renderSearchResults(results) {
     return;
   }
 
-  $searchResults.innerHTML = results.map(r => `
+  $searchResults.innerHTML = results.map(r => {
+    const tmdbType = getTypeTag(r);
+    const onList = items.some(i => i.tmdbId === r.id && i.type === tmdbType);
+    const title = getTitle(r);
+    return `
     <div class="search-result" role="button" tabindex="0" data-id="${r.id}" data-type="${r.media_type}">
       <img class="result-poster"
            src="${tmdbPoster(r.poster_path, 'w92') || ''}"
            alt=""
            onerror="this.src='';this.style.background='#222'">
       <div class="result-info">
-        <div class="result-title">${esc(getTitle(r))}</div>
+        <div class="result-title">${esc(title)}</div>
         <div class="result-meta">${esc(getYear(r))} · ${getType(r)}</div>
         ${r.overview ? `<div class="result-overview">${esc(r.overview)}</div>` : ''}
       </div>
-    </div>
-  `).join('');
+      <button type="button" class="result-quick-add${onList ? ' is-on-list' : ''}" data-quick-add="${r.id}" aria-label="${escAttr(onList ? title + ' öffnen' : title + ' direkt merken')}">${onList ? '✓' : '+'}</button>
+    </div>`;
+  }).join('');
 
   $searchResults.querySelectorAll('.search-result').forEach(el => {
+    const tmdbId = parseInt(el.dataset.id, 10);
+    const result = results.find(r => r.id === tmdbId);
     const choose = () => {
-      const tmdbId = parseInt(el.dataset.id);
-      const result = results.find(r => r.id === tmdbId);
       if (result) selectResult(result);
     };
+    const quickBtn = el.querySelector('.result-quick-add');
+    if (quickBtn) {
+      quickBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (result) quickAddSearchResult(result);
+      });
+    }
     el.addEventListener('click', choose);
     el.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); }
@@ -2621,9 +2799,40 @@ function refreshDetailPin(item) {
   if ($cta) $cta.outerHTML = detailCtaHtml(item, svc);
   const $pinSlot = $content.querySelector('#detailPinSlot');
   if ($pinSlot) {
-    $pinSlot.innerHTML = open && !pinned ? `<button class="btn-pin" type="button">${PIN_ICON}Ich sehe es bei …</button>` : '';
-    const $b = $pinSlot.querySelector('.btn-pin');
-    if ($b) $b.addEventListener('click', () => openPinSheet(item));
+    if (open && !pinned) {
+      const cur = item.serviceId;
+      const aboChips = SERVICES.filter(s => !s.free).map(s => pinChipHtml(s, cur)).join('');
+      const freeChips = SERVICES.filter(s => s.free).map(s => pinChipHtml(s, cur)).join('');
+      $pinSlot.innerHTML = `
+        <button class="btn-pin" type="button" aria-expanded="false">${PIN_ICON}Ich sehe es bei …</button>
+        <div class="detail-inline-pin-panel hidden" id="detailInlinePinPanel">
+          <div class="pin-group-label">Deine Abos</div>
+          <div class="pin-grid">${aboChips}</div>
+          <div class="pin-group-label">Mediatheken</div>
+          <div class="pin-grid">${freeChips}</div>
+        </div>`;
+      const $b = $pinSlot.querySelector('.btn-pin');
+      const $panel = $pinSlot.querySelector('.detail-inline-pin-panel');
+      if ($b) {
+        $b.addEventListener('click', () => {
+          if (!$panel || !$panel.classList) {
+            openPinSheet(item);
+            return;
+          }
+          const hidden = $panel.classList.toggle('hidden');
+          $b.setAttribute('aria-expanded', String(!hidden));
+        });
+      }
+      if (typeof $pinSlot.querySelectorAll === 'function') {
+        $pinSlot.querySelectorAll('.pin-chip').forEach((chip) => {
+          chip.addEventListener('click', () => {
+            if (chip.dataset && chip.dataset.svc) pinService(item, chip.dataset.svc);
+          });
+        });
+      }
+    } else {
+      $pinSlot.replaceChildren();
+    }
   }
   const $unpinSlot = $content.querySelector('#detailUnpinSlot');
   if ($unpinSlot) {
@@ -2878,7 +3087,7 @@ function bindEvents() {
       if (mySearch !== searchSeq) return; // WL-41: veraltete Antwort verwerfen
       renderSearchResults(results);
     };
-    searchTimeout = setTimeout(run, 400);
+    searchTimeout = setTimeout(run, 250);
   });
 
   $searchClear.addEventListener('click', () => {
@@ -2914,6 +3123,25 @@ function bindEvents() {
   };
 
   $pillFilter.addEventListener('click', openFilterSheet);
+  if ($btnFilterMob) $btnFilterMob.addEventListener('click', openFilterSheet);
+  if ($btnThemeToggle) $btnThemeToggle.addEventListener('click', toggleTheme);
+  if ($btnListDensity) {
+    $btnListDensity.addEventListener('click', () => {
+      uiState.compactList = !uiState.compactList;
+      saveUiState();
+      applyListDensity();
+    });
+  }
+  if ($mobileBottomDock) {
+    $mobileBottomDock.addEventListener('click', (e) => {
+      const tab = e.target.closest('[data-dock-view]');
+      if (tab) {
+        switchMainView(tab.dataset.dockView);
+        return;
+      }
+    });
+  }
+  if ($btnDockAdd) $btnDockAdd.addEventListener('click', () => openAddModal());
   const $filterClose = document.getElementById('filterClose');
   if ($filterClose) $filterClose.addEventListener('click', closeFilterSheet);
   bindDialogLightDismiss($filterModal, closeFilterSheet);
@@ -3532,7 +3760,6 @@ function renderLiveCardHtml(it, { viewMode = 'live', nowMin = 0, primetimeTunabl
   } else {
     if (it.startTime) metaParts.push(`Heute ${it.startTime} Uhr`);
   }
-  metaParts.push(it.channel || it.shortChannel || '');
   if (it.rating) metaParts.push(`★ ${Number(it.rating).toFixed(1)}`);
 
   const progBar = viewMode === 'live' && it.progressPct > 0
@@ -3581,10 +3808,10 @@ function renderLiveCardHtml(it, { viewMode = 'live', nowMin = 0, primetimeTunabl
           <span class="live-track-pill ${escAttr(track)}">${badgeText}</span>
           <span class="live-track-pill ${statusCls}">${esc(statusText)}</span>
         </div>
-        <div class="live-card-ch">
+        ${imgUrl ? `<div class="live-card-ch">
           <span>${esc(it.shortChannel || it.channel || '')}</span>
           ${it.tmdbId && it.rating ? `<span>★ ${Number(it.rating).toFixed(1)}</span>` : ''}
-        </div>
+        </div>` : ''}
         ${progBar}
       </div>
       <div class="live-card-body">
@@ -3880,6 +4107,15 @@ function switchMainView(view) {
   if ($liveView) $liveView.classList.toggle('hidden', next !== 'live' && next !== 'primetime');
   const $occStrip = document.getElementById('occasionStrip');
   if ($occStrip) $occStrip.classList.toggle('hidden', next !== 'list');
+  if ($activeFilterChips && next !== 'list') $activeFilterChips.classList.add('hidden');
+  else if (next === 'list') renderActiveFilterChips();
+  if ($mobileBottomDock && typeof $mobileBottomDock.querySelectorAll === 'function') {
+    $mobileBottomDock.querySelectorAll('[data-dock-view]').forEach((btn) => {
+      const isOn = btn.dataset.dockView === next;
+      btn.classList.toggle('active', isOn);
+      btn.setAttribute('aria-pressed', String(isOn));
+    });
+  }
   renderWeekStrip();
   updateMobileJumpPill();
   renderMiniActiveBar();
@@ -4160,7 +4396,7 @@ function pickSpotlightItem(filtered) {
 function syncOccasionStrip() {
   const $occStrip = document.getElementById('occasionStrip');
   if (!$occStrip) return;
-  const activeKey = activeListOccasion === 'mediathek' || activeListOccasion === 'top'
+  const activeKey = activeListOccasion === 'shortlist' || activeListOccasion === 'mediathek' || activeListOccasion === 'top'
     ? activeListOccasion
     : (activeFilter === 'movie' || activeFilter === 'tv' ? activeFilter : 'all');
   $occStrip.querySelectorAll('[data-list-occ]').forEach((btn) => {
