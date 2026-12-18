@@ -165,9 +165,9 @@ function loadR2bContext({ desktop = false } = {}) {
 
 test('R2b: HTML/CSS/SW setzen Zero-CLS, Zero-Blur, defer, Daumen-Dock & SWR v22 um', () => {
   assert.match(HTML_SRC, /<div class="empty-state hidden" id="emptyState">/);
-  assert.match(HTML_SRC, /<link rel="stylesheet" href="style\.css\?v=25">/);
-  assert.match(HTML_SRC, /<script defer src="sync-merge\.js\?v=25"><\/script>/);
-  assert.match(HTML_SRC, /<script defer src="app\.js\?v=25"><\/script>/);
+  assert.match(HTML_SRC, /<link rel="stylesheet" href="style\.css\?v=26">/);
+  assert.match(HTML_SRC, /<script defer src="sync-merge\.js\?v=26"><\/script>/);
+  assert.match(HTML_SRC, /<script defer src="app\.js\?v=26"><\/script>/);
   assert.match(HTML_SRC, /id="btnSearchExpand"/);
   assert.match(HTML_SRC, /id="scrollTopBtn"/);
   assert.match(HTML_SRC, /id="scrollTopLabel"/);
@@ -178,7 +178,7 @@ test('R2b: HTML/CSS/SW setzen Zero-CLS, Zero-Blur, defer, Daumen-Dock & SWR v22 
   assert.doesNotMatch(CSS_SRC, /backdrop-filter/);
   assert.match(CSS_SRC, /\.mobile-bottom-dock/);
   assert.match(CSS_SRC, /\.watchlist\.is-compact/);
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v25';/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v26';/);
   assert.match(SW_SRC, /\/\\\.\(\?:css\|js\)\$\/i\.test\(url\.pathname\)/);
   assert.match(SW_SRC, /event\.waitUntil\(networkPromise\)/);
   assert.match(SW_SRC, /trimCache\(cache, MAX_RUNTIME_ENTRIES\)/);
@@ -194,6 +194,12 @@ test('R2b: HTML/CSS/SW setzen Zero-CLS, Zero-Blur, defer, Daumen-Dock & SWR v22 
   assert.match(CSS_SRC, /\.mobile-bottom-dock\s*\{[^}]*max-width:\s*440px;/s);
   assert.match(CSS_SRC, /\.mini-active-bar\.is-scroll-hidden\s*\{/);
   assert.doesNotMatch(CSS_SRC, /@media\s*\((?:min|max)-width:\s*(?:759|760)px\)/);
+  assert.match(CSS_SRC, /dialog\.detail-dialog\s+\.detail-modal\s*\{[^}]*max-height:\s*none;[^}]*overflow:\s*visible;[^}]*transform:\s*none;/s);
+  assert.match(CSS_SRC, /dialog\.detail-dialog\s*\{[^}]*calc\(100dvh - var\(--safe-top\)/s);
+  assert.match(CSS_SRC, /\.modal\s*\{[^}]*calc\(100dvh - var\(--safe-top\)/s);
+  assert.match(CSS_SRC, /\.detail-actions-row\s*>\s*button,[\s\S]*min-width:\s*max-content;[\s\S]*white-space:\s*nowrap;/);
+  assert.match(CSS_SRC, /\.mag-detail-row\s*>\s*button,[\s\S]*min-width:\s*max-content;[\s\S]*white-space:\s*nowrap;/);
+  assert.match(APP_SRC, /function resetOverlayScroll\(/);
   assert.match(APP_SRC, /is-scroll-hidden/);
   assert.match(APP_SRC, /updateViaCache:\s*'none'/);
   assert.match(APP_SRC, /controllerchange/);
