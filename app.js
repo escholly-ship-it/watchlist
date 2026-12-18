@@ -482,6 +482,11 @@ async function init() {
   const autoAdd = getAutoAddParams();
   if (autoAdd.tmdbId && autoAdd.mediaType) {
     await handleAutoAdd(autoAdd.tmdbId, autoAdd.mediaType);
+  } else {
+    const shareParams = getShareParams();
+    if (shareParams) {
+      await handleSharedItemParam(shareParams);
+    }
   }
   // Wochen-Magazin (WL-5; WL-23: Pille statt Teaser im Fluss)
   await magazineReady;
@@ -727,6 +732,155 @@ function cleanAutoAddParams() {
     ? `${window.location.pathname}?${params.toString()}`
     : window.location.pathname;
   window.history.replaceState({}, '', newUrl);
+}
+
+// ---- Weiterleiten & Teilen (?share=<movie|tv>:<tmdbId>[&yt=...][&t=...][&send=1]) ----
+let sharedPreviewEntry = null;
+
+function buildSharePayload({ title, year, type, tmdbId, serviceLabel, trailerKey }) {
+  const mediaType = type === 'tv' ? 'tv' : 'movie';
+  const cleanKey = typeof trailerKey === 'string' && /^[A-Za-z0-9_-]{6,}$/.test(trailerKey.trim())
+    ? trailerKey.trim()
+    : '';
+  const trailerUrl = cleanKey
+    ? `https://youtu.be/${encodeURIComponent(cleanKey)}`
+    : youtubeSearchUrl(title, year);
+  const origin = typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin !== 'null'
+    ? window.location.origin
+    : 'https://escholly-ship-it.github.io';
+  const pathname = typeof window !== 'undefined' && window.location && window.location.pathname
+    ? window.location.pathname
+    : '/watchlist/';
+  const baseUrl = `${origin}${pathname}`;
+  const shareUrl = tmdbId
+    ? `${baseUrl}?share=${encodeURIComponent(`${mediaType}:${tmdbId}`)}`
+    : baseUrl;
+  const metaParts = [];
+  if (year) metaParts.push(year);
+  if (serviceLabel) metaParts.push(serviceLabel);
+  const header = `🎬 ${title || 'Watchlist-Tipp'}${metaParts.length ? ` (${metaParts.join(' · ')})` : ''}`;
+  const text = `${header}\nTrailer: ${trailerUrl}\nWatchlist: ${shareUrl}`;
+  return { title: title || 'Watchlist-Tipp', trailerUrl, shareUrl, text };
+}
+
+async function shareWatchlistContent({ title, year, type, tmdbId, serviceLabel, trailerKey }) {
+  const resolvedKey = (!trailerKey && tmdbId)
+    ? await resolveTrailerKey(type === 'tv' ? 'tv' : 'movie', tmdbId, null)
+    : trailerKey;
+  const payload = buildSharePayload({
+    title,
+    year,
+    type,
+    tmdbId,
+    serviceLabel,
+    trailerKey: resolvedKey || null,
+  });
+
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: payload.title, text: payload.text });
+      return true;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return false;
+    }
+  }
+  copyTextToClipboard(payload.text);
+  showAutoAddToast('✓ Trailer- & Watchlist-Link für iMessage kopiert', 'success');
+  return true;
+}
+
+function getShareParams() {
+  if (typeof window === 'undefined' || !window.location) return null;
+  const params = new URLSearchParams(window.location.search);
+  const rawShare = (params.get('share') || '').trim();
+  if (!rawShare) return null;
+  const m = rawShare.match(/^(movie|tv)[:_](\d+)$/i);
+  if (!m) return null;
+  const yt = (params.get('yt') || '').trim();
+  const title = (params.get('t') || '').trim();
+  const sendMode = params.get('send') === '1' || params.get('send') === 'true';
+  return {
+    mediaType: m[1].toLowerCase(),
+    tmdbId: parseInt(m[2], 10),
+    ytKey: /^[A-Za-z0-9_-]{6,}$/.test(yt) ? yt : null,
+    shareTitle: title || null,
+    sendMode,
+  };
+}
+
+function cleanShareParams() {
+  if (typeof window === 'undefined' || !window.history || !window.location) return;
+  const params = new URLSearchParams(window.location.search);
+  params.delete('share');
+  params.delete('yt');
+  params.delete('t');
+  params.delete('send');
+  const newUrl = params.toString()
+    ? `${window.location.pathname}?${params.toString()}`
+    : window.location.pathname;
+  window.history.replaceState({}, '', newUrl);
+}
+
+async function handleSharedItemParam(shareParams) {
+  cleanShareParams();
+  if (!shareParams || !shareParams.tmdbId) return;
+  const { mediaType, tmdbId, ytKey, shareTitle, sendMode } = shareParams;
+  const existing = items.find((i) => Number(i.tmdbId) === tmdbId && i.type === mediaType);
+  if (existing) {
+    openDetail(existing);
+    if (sendMode) {
+      showAutoAddToast(`„${existing.title}" bereit — tippe auf ↗ Teilen für iMessage`, 'info');
+    }
+    return;
+  }
+
+  const cachedMag = magazineItems().find((it) => Number(it.tmdb_id) === tmdbId && it.type === mediaType) || null;
+  let detail = null;
+  let resolvedProviders = { flat: Array.isArray(cachedMag?.providers_app) ? cachedMag.providers_app : [] };
+  if (SYNC_ENABLED && !cachedMag) {
+    try {
+      const detailRes = await fetchT(
+        `${WORKER_BASE}/tmdb/details?type=${encodeURIComponent(mediaType)}&id=${encodeURIComponent(tmdbId)}&videos=1`,
+        { headers: { 'X-API-Key': SYNC_KEY } },
+      );
+      if (detailRes.ok) detail = await detailRes.json();
+      const prov = await fetchProviders(tmdbId, mediaType, detail?.title || detail?.name || shareTitle || '');
+      if (prov) resolvedProviders = prov;
+    } catch { /* Graceful fallback below */ }
+  }
+
+  const vids = detail?.videos?.results;
+  let autoYt = ytKey || cachedMag?.trailer_key || null;
+  if (!autoYt && Array.isArray(vids)) {
+    const picked = vids.find((v) => v.site === 'YouTube' && /trailer|teaser/i.test(v.type || ''))
+      || vids.find((v) => v.site === 'YouTube');
+    if (picked?.key) autoYt = picked.key;
+  }
+
+  const resolvedTitle = detail?.title || detail?.name || cachedMag?.title || shareTitle || 'Empfohlener Titel';
+  const year = (detail?.release_date || detail?.first_air_date || cachedMag?.year || '').slice(0, 4);
+  const key = cachedMag?.key || `${mediaType}_${tmdbId}`;
+  sharedPreviewEntry = {
+    ...(cachedMag || {}),
+    key,
+    tmdb_id: tmdbId,
+    type: mediaType,
+    title: resolvedTitle,
+    year,
+    overview: detail?.overview || cachedMag?.overview || '',
+    poster_path: detail?.poster_path || cachedMag?.poster_path || null,
+    backdrop_path: detail?.backdrop_path || cachedMag?.backdrop_path || null,
+    rating: detail?.vote_average ? Math.round(detail.vote_average * 10) / 10 : (cachedMag?.rating || null),
+    runtime: detail?.runtime || (Array.isArray(detail?.episode_run_time) ? detail.episode_run_time[0] : null) || cachedMag?.runtime || null,
+    genres: Array.isArray(detail?.genres) ? detail.genres.map((g) => g.name).filter(Boolean) : (cachedMag?.genres || []),
+    providers_app: Array.isArray(resolvedProviders.flat) ? resolvedProviders.flat : [],
+    trailer_key: autoYt || null,
+    tagline: detail?.tagline || cachedMag?.tagline || '',
+    reason: sendMode ? 'Vom Philips TV zum Weiterleiten geöffnet' : (cachedMag?.reason || 'Über Link geteilte Watchlist-Empfehlung'),
+    _fromShareSend: !!sendMode,
+    _section: 'shared',
+  };
+  openMagazineItemDetail(key);
 }
 
 // ---- Storage (Local) ----
@@ -1965,21 +2119,8 @@ function renderWeekStrip() {
 
 // Mobbin #422 M3: Turo/Instagram schwebende Daumen-Schnell-Sprung-Pill mobil
 function updateMobileJumpPill() {
-  if (!$mobileJumpPill || !$mobileJumpLabel) return;
-  if (!SYNC_ENABLED) {
-    $mobileJumpPill.classList.add('hidden');
-    return;
-  }
-  $mobileJumpPill.classList.remove('hidden');
-  if (activeMainView === 'live' || activeMainView === 'primetime') {
-    $mobileJumpLabel.textContent = 'Zur Liste';
-    $mobileJumpPill.classList.add('is-return');
-    $mobileJumpPill.setAttribute('aria-label', 'Zurück zu Meine Liste');
-  } else {
-    $mobileJumpLabel.textContent = 'Live · 20:15';
-    $mobileJumpPill.classList.remove('is-return');
-    $mobileJumpPill.setAttribute('aria-label', 'Schnell zu Live & 20:15 wechseln');
-  }
+  if (!$mobileJumpPill) return;
+  $mobileJumpPill.classList.add('hidden');
 }
 
 // WL-23: Gesehen-Sektion — Leiste immer (ab 1 Titel), Raster nur aufgeklappt.
@@ -2540,8 +2681,11 @@ function getDetailTargets() {
   };
 }
 
-function closeDesktopInspector() {
+function closeDesktopInspector(opts = {}) {
   inspectedItemId = null;
+  if (!opts.keepActiveItem && !detailReopenItem) {
+    activeDetailItem = null;
+  }
   if (!$detailInspector || !$listWorkspace) return;
   $detailInspector.classList.add('hidden');
   $listWorkspace.classList.remove('has-inspector');
@@ -2566,10 +2710,10 @@ async function openDetail(item) {
   });
 
   if (useInspector && $detailModal.classList.contains('open')) {
-    closeDetailModal();
+    closeDetailModal({ keepActiveItem: true });
   }
   if (!useInspector && inspectedItemId) {
-    closeDesktopInspector();
+    closeDesktopInspector({ keepActiveItem: true });
   }
 
   const $backdrop = useInspector ? $detailInspectorBackdrop : document.getElementById('detailBackdrop');
@@ -2614,6 +2758,7 @@ async function openDetail(item) {
       <span>${esc(item.year)}</span>
       <span>·</span>
       <span>${item.type === 'tv' ? 'Serie' : 'Film'}</span>
+      ${item.recommendedBy ? `<span>·</span><span>Empfohlen von ${esc(item.recommendedBy)}</span>` : ''}
     </div>
     ${item.overview ? `<p class="detail-overview">${esc(item.overview)}</p>` : ''}
     <div id="detailPinNote"></div>
@@ -2623,6 +2768,7 @@ async function openDetail(item) {
       <div class="detail-pin-slot" id="detailPinSlot"></div>
       <div class="detail-actions-row">
         <button class="btn-trailer" type="button" data-id="${item.id}">▶ Trailer</button>
+        <button class="btn-share" type="button" data-id="${item.id}">↗ Teilen</button>
         ${!item.watched ? `<button class="btn-shortlist${isOnShortlist(item.id) ? ' on-shortlist' : ''}" data-id="${item.id}"${!isOnShortlist(item.id) && isShortlistFull() ? ' disabled title="Shortlist voll (max 5)"' : ''}>
           ${isOnShortlist(item.id) ? '★ Shortlist' : '☆ Shortlist'}
         </button>` : ''}
@@ -2648,6 +2794,19 @@ async function openDetail(item) {
   const $trailerBtn = $content.querySelector('.btn-trailer');
   if ($trailerBtn) {
     $trailerBtn.addEventListener('click', () => openTrailerForWatchlistItem(item));
+  }
+  const $shareBtn = $content.querySelector('.btn-share');
+  if ($shareBtn) {
+    $shareBtn.addEventListener('click', () => {
+      shareWatchlistContent({
+        title: item.title,
+        year: item.year,
+        type: item.type,
+        tmdbId: item.tmdbId,
+        serviceLabel: svc ? svc.name : '',
+        trailerKey: null,
+      });
+    });
   }
 
   const $shortlistBtn = $content.querySelector('.btn-shortlist');
@@ -2928,7 +3087,7 @@ function unpinService(item) {
   if ($pin) $pin.focus();
 }
 
-function closeDetailModal() {
+function closeDetailModal(opts = {}) {
   if ($detailModal.open && typeof $detailModal.close === 'function') {
     $detailModal.close();
   } else if (typeof $detailModal.removeAttribute === 'function') {
@@ -2937,6 +3096,9 @@ function closeDetailModal() {
   if ($detailModal.classList.contains('open')) {
     $detailModal.classList.remove('open');
     closeOverlay($detailModal);
+  }
+  if (!opts.keepActiveItem && !detailReopenItem) {
+    activeDetailItem = null;
   }
 }
 
@@ -3023,7 +3185,34 @@ function bindEvents() {
     $detailInspector.addEventListener('click', handleSkyCtaClick);
   }
   if ($detailInspectorClose) {
-    $detailInspectorClose.addEventListener('click', closeDesktopInspector);
+    $detailInspectorClose.addEventListener('click', () => closeDesktopInspector());
+  }
+
+  // Live-Resize Inspector <-> Dialog-Sheet synchronisieren (>= 960px Breakpoint)
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    const desktopMq = window.matchMedia('(min-width: 960px)');
+    const onDesktopBreakChange = (e) => {
+      if (activeMainView !== 'list') {
+        if (!e.matches) closeDesktopInspector({ keepActiveItem: true });
+        return;
+      }
+      if (!e.matches && $detailInspector && !$detailInspector.classList.contains('hidden') && activeDetailItem) {
+        const item = activeDetailItem;
+        closeDesktopInspector({ keepActiveItem: true });
+        openDetail(item);
+      } else if (e.matches && $detailModal && ($detailModal.open || $detailModal.classList.contains('open')) && activeDetailItem) {
+        const item = activeDetailItem;
+        closeDetailModal({ keepActiveItem: true });
+        openDetail(item);
+      } else if (!e.matches) {
+        closeDesktopInspector({ keepActiveItem: true });
+      }
+    };
+    if (typeof desktopMq.addEventListener === 'function') {
+      desktopMq.addEventListener('change', onDesktopBreakChange);
+    } else if (typeof desktopMq.addListener === 'function') {
+      desktopMq.addListener(onDesktopBreakChange);
+    }
   }
 
   if ($quickSearchInput) {
@@ -4024,6 +4213,7 @@ function magazineItems() {
 }
 
 function findMagazineItem(key) {
+  if (sharedPreviewEntry && sharedPreviewEntry.key === key) return sharedPreviewEntry;
   return magazineItems().find((it) => it.key === key) || null;
 }
 
@@ -4660,6 +4850,11 @@ function openMagazineItemDetail(key) {
         <span aria-hidden="true">▶</span> Sky Go öffnen <span class="btn-cta-ext" aria-hidden="true">↗</span>
       </a>`
     : '';
+  const sendShareCtaHtml = it._fromShareSend
+    ? `<button class="btn-primary-cta btn-share-send" type="button" data-mag-modal-action="share" data-mag-key="${escAttr(it.key)}">
+        <span aria-hidden="true">↗</span> Jetzt per iMessage teilen
+      </button>`
+    : '';
 
   $magazineModalBody.innerHTML = `
     <div class="mag-detail-body" data-mag-key="${escAttr(it.key)}">
@@ -4676,18 +4871,20 @@ function openMagazineItemDetail(key) {
         ${tagsHtml}
         ${recsHtml}
         <div class="mag-detail-actions">
+          ${sendShareCtaHtml}
           ${skyMagBtnHtml}
-          <button class="btn-primary-cta" type="button" data-mag-modal-action="trailer" data-mag-key="${escAttr(it.key)}">
+          <button class="${it._fromShareSend ? 'btn-trailer' : 'btn-primary-cta'}" type="button" data-mag-modal-action="trailer" data-mag-key="${escAttr(it.key)}">
             <span aria-hidden="true">▶</span> Trailer ansehen
           </button>
           <div class="mag-detail-row">
             <button class="btn-watched" type="button" data-mag-modal-action="add" data-mag-key="${escAttr(it.key)}">
               ${onList ? '✓ Auf deiner Watchlist' : (it.is_upcoming && !provBadges ? '+ Vormerken' : '+ Auf die Watchlist')}
             </button>
+            <button class="btn-share" type="button" data-mag-modal-action="share" data-mag-key="${escAttr(it.key)}">↗ Teilen</button>
             <button class="btn-shortlist${onShort ? ' on-shortlist' : ''}" type="button" data-mag-modal-action="shortlist" data-mag-key="${escAttr(it.key)}">
               ${onShort ? '★ Shortlist' : '☆ Shortlist'}
             </button>
-            <button class="btn-remove" type="button" data-mag-modal-action="dismiss" data-mag-key="${escAttr(it.key)}">✕ Ausblenden</button>
+            ${it._section === 'shared' ? '' : `<button class="btn-remove" type="button" data-mag-modal-action="dismiss" data-mag-key="${escAttr(it.key)}">✕ Ausblenden</button>`}
           </div>
         </div>
       </div>
@@ -4862,9 +5059,28 @@ async function openTrailerModal({ title, year, type, tmdbId, trailerKey, searchQ
 
   $footer.innerHTML = `
     ${addBtnHtml}
-    <a class="btn-yt-ext" href="${escAttr(ytDirect)}" target="_blank" rel="noopener">
-      <span>Auf YouTube öffnen</span><span aria-hidden="true">↗</span>
-    </a>`;
+    <div class="trailer-footer-actions">
+      <button class="btn-share" id="trailerShareBtn" type="button">↗ Teilen</button>
+      <a class="btn-yt-ext" href="${escAttr(ytDirect)}" target="_blank" rel="noopener">
+        <span>Auf YouTube öffnen</span><span aria-hidden="true">↗</span>
+      </a>
+    </div>`;
+
+  const $trailerShareBtn = document.getElementById('trailerShareBtn');
+  if ($trailerShareBtn) {
+    $trailerShareBtn.addEventListener('click', () => {
+      const wlMatch = tmdbId ? items.find((x) => Number(x.tmdbId) === Number(tmdbId) && x.type === type) : null;
+      const svc = wlMatch ? SERVICES.find((s) => s.id === wlMatch.serviceId) : (magItem ? primaryServiceForMag(magItem) : null);
+      shareWatchlistContent({
+        title,
+        year,
+        type,
+        tmdbId,
+        serviceLabel: svc ? svc.name : '',
+        trailerKey: resolvedKey || null,
+      });
+    });
+  }
 
   const $addBtn = document.getElementById('trailerAddBtn');
   if ($addBtn && magItem) {
@@ -5396,6 +5612,19 @@ if ($magazineModalBody) {
     if (!key) return;
     if (action === 'trailer') {
       openTrailerModalForMagKey(key);
+    } else if (action === 'share') {
+      const it = findMagazineItem(key);
+      if (it) {
+        const svc = primaryServiceForMag(it);
+        shareWatchlistContent({
+          title: it.title,
+          year: it.year,
+          type: it.type,
+          tmdbId: it.tmdb_id,
+          serviceLabel: svc ? svc.name : '',
+          trailerKey: it.trailer_key || null,
+        });
+      }
     } else if (action === 'add') {
       await handleMagAddClick(key, actBtn);
       if ($magazineModal.classList.contains('open')) openMagazineItemDetail(key);

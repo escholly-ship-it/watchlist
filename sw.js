@@ -21,7 +21,8 @@
 // v20 (S1-S3): Ruhige Tabs/Filter per Surface-Elevation, Blau exklusiv auf + und Empty-CTA
 // v21 (S4/S6/E1 Welle 2): 180°-Temperatur-Kontrast (Warm-Bernstein exklusiv auf + & Sync-CTA), gedämpfte Fokus-Badges
 // v22 (R2b Obsidian Editorial): Stale-While-Revalidate fuer App-Shell-Assets + LRU-Cap fuer RUNTIME_CACHE
-const CACHE_VERSION = 'v22';
+// v23 (R2c Responsive + Weiterleiten): Container Queries, Inspector-Resize-Sync & iMessage-Share
+const CACHE_VERSION = 'v23';
 const SHELL_CACHE = `watchlist-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `watchlist-runtime-${CACHE_VERSION}`;
 const MAX_RUNTIME_ENTRIES = 180;

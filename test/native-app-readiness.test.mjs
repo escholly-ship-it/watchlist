@@ -31,7 +31,7 @@ test('Safe-Area-Vertrag: zentrale Tokens mit --wl-native-safe-* und 0px-Fallback
   for (const call of envCalls) {
     assert.match(call, /,\s*0px\)$/);
   }
-  for (const sel of ['.header', '.watchlist', '.live-view', '.discover-view']) {
+  for (const sel of ['.header', '.list-workspace', '.live-view', '.discover-view']) {
     const body = getRuleBody(sel);
     assert.match(body, /var\(--safe-left\)/, `${sel} fehlt var(--safe-left)`);
     assert.match(body, /var\(--safe-right\)/, `${sel} fehlt var(--safe-right)`);
@@ -75,5 +75,5 @@ test('Horizontale Scroll-Leisten sichern 16 px Rand-Schutzzone via scroll-paddin
 });
 
 test('Service Worker Cache-Version ist auf v22 angehoben', () => {
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v22';/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v23';/);
 });
