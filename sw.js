@@ -23,7 +23,8 @@
 // v22 (R2b Obsidian Editorial): Stale-While-Revalidate fuer App-Shell-Assets + LRU-Cap fuer RUNTIME_CACHE
 // v23 (R2c Responsive + Weiterleiten): Container Queries, Inspector-Resize-Sync & iMessage-Share
 // v24 (Cache-Freshness + Mobile 3-Spalten + Scroll-Hilfe): Network-First fuer CSS/JS, ?v=24 App-Shell & controllerchange-Reload
-const CACHE_VERSION = 'v24';
+// v25 (Responsive-Konsolidierung 640/960): Einklappbare Mobile-Suche (<480px), zentriertes Dock, Auto-Hide Mini-Bar
+const CACHE_VERSION = 'v25';
 const SHELL_CACHE = `watchlist-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `watchlist-runtime-${CACHE_VERSION}`;
 const MAX_RUNTIME_ENTRIES = 180;
@@ -38,9 +39,9 @@ async function trimCache(cache, maxEntries = MAX_RUNTIME_ENTRIES) {
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
-  './style.css?v=24',
-  './sync-merge.js?v=24',
-  './app.js?v=24',
+  './style.css?v=25',
+  './sync-merge.js?v=25',
+  './app.js?v=25',
   './manifest.json',
   './favicon-16.png',
   './favicon-32.png',

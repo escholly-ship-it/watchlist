@@ -174,13 +174,13 @@ h1, h2, h3, .detail-title {
   background: var(--bg);
 }
 
-@media (min-width: 760px) {
+@media (min-width: 640px) {
   :root {
     --header-h: calc(var(--safe-top) + 64px);
   }
 }
 
-@media (max-width: 759px) {
+@media (max-width: 639px) {
   :root {
     --header-h: calc(var(--safe-top) + 60px);
   }
@@ -198,7 +198,7 @@ h1, h2, h3, .detail-title {
   }
 }
 
-@media (min-width: 760px) {
+@media (min-width: 640px) {
   .btn-filter-mob {
     display: none;
   }
@@ -374,7 +374,7 @@ h1, h2, h3, .detail-title {
   padding-inline: max(var(--content-pad), var(--safe-left)) max(var(--content-pad), var(--safe-right));
 }
 
-@media (max-width: 759px) {
+@media (max-width: 639px) {
   .pill-row {
     display: none;
   }
@@ -473,7 +473,7 @@ h1, h2, h3, .detail-title {
 .filter-sheet .sort-divider::before { content: 'Sortierung'; }
 
 /* REQ-P2-P: breit -> umbrechen statt scrollen (alle Chips ohne Indikator sichtbar) */
-@media (min-width: 768px) {
+@media (min-width: 640px) {
   .filter-bar { flex-wrap: wrap; overflow-x: visible; }
 }
 
@@ -1310,7 +1310,7 @@ h1, h2, h3, .detail-title {
   transform: translateY(0);
 }
 
-@media (min-width: 600px) {
+@media (min-width: 640px) {
   .modal-overlay {
     align-items: center;
   }
@@ -2268,7 +2268,7 @@ body.mag-open { overflow: hidden; }
 }
 
 /* ---- Tablet/Desktop ---- */
-@media (min-width: 768px) {
+@media (min-width: 640px) {
   .mag-card-hero {
     border-radius: 0 0 16px 16px;
     overflow: hidden;
@@ -2723,7 +2723,7 @@ body.mag-open { overflow: hidden; }
   touch-action: manipulation;
 }
 .undo-bar-close:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-@media (max-width: 959px) {
+@media (max-width: 639px) {
   .undo-bar {
     bottom: calc(var(--safe-bottom) + 74px);
   }
@@ -2829,7 +2829,7 @@ body.is-offline {
 .view-switcher::-webkit-scrollbar { display: none; }
 
 .pill-row > #pillFilter {
-  flex: 1 1 180px;
+  flex: 1 1 140px;
   max-width: 340px;
   margin-left: auto;
   min-width: 0;
@@ -4380,7 +4380,7 @@ body.is-offline {
 }
 .occasion-strip-pills::-webkit-scrollbar { display: none; }
 
-@media (max-width: 759px) {
+@media (max-width: 639px) {
   .occasion-strip {
     padding: 2px 0 6px;
   }
@@ -4510,7 +4510,7 @@ body.is-offline {
   margin-bottom: var(--space-5);
 }
 
-@media (min-width: 720px) {
+@media (min-width: 640px) {
   .mag-collections-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
@@ -4853,9 +4853,32 @@ body.is-offline {
 .header-search-clear.hidden {
   display: none;
 }
-@media (max-width: 759px) {
+@media (max-width: 639px) {
   .header-search-kbd {
     display: none;
+  }
+}
+.btn-search-expand {
+  display: none;
+}
+@media (max-width: 479px) {
+  .btn-search-expand {
+    display: flex;
+  }
+  .header:not(.is-search-open) .header-search {
+    display: none;
+  }
+  .header.is-search-open .logo,
+  .header.is-search-open .header-actions {
+    display: none;
+  }
+  .header.is-search-open .header-search {
+    display: flex;
+    max-width: none;
+    width: 100%;
+  }
+  .header.is-search-open .header-search-clear {
+    display: inline-flex;
   }
 }
 
@@ -5282,7 +5305,7 @@ dialog.filter-dialog .filter-sheet {
   background: var(--primary-light);
   transform: scale(0.985);
 }
-@media (min-width: 600px) {
+@media (min-width: 640px) {
   dialog.filter-dialog {
     margin: auto;
     max-width: min(640px, 92vw);
@@ -5320,6 +5343,7 @@ dialog.filter-dialog .filter-sheet {
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.56);
   max-width: 520px;
   margin-inline: auto;
+  transition: opacity 0.2s ease, transform 0.2s ease;
 }
 .mini-active-bar.hidden {
   display: none;
@@ -5448,15 +5472,20 @@ dialog.filter-dialog .filter-sheet {
 #app.has-mini-bar .mobile-jump-pill {
   bottom: calc(var(--safe-bottom) + 96px);
 }
-@media (max-width: 959px) {
+@media (max-width: 639px) {
   #app.has-mini-bar .watchlist,
   #app.has-mini-bar .seen-section,
   #app.has-mini-bar .discover-view,
   #app.has-mini-bar .live-view {
     padding-bottom: calc(var(--safe-bottom) + 156px);
   }
+  .mini-active-bar.is-scroll-hidden {
+    opacity: 0;
+    transform: translateY(18px);
+    pointer-events: none;
+  }
 }
-@media (min-width: 960px) {
+@media (min-width: 640px) {
   .mini-active-bar {
     left: auto;
     right: max(24px, var(--safe-right));
@@ -5507,6 +5536,7 @@ dialog.filter-dialog .filter-sheet {
   .filter-reset-btn,
   .filter-facet-tab,
   .filter-apply-btn,
+  .mini-active-bar,
   .mini-active-trailer,
   .mini-active-close,
   .dock-tab,
@@ -5519,13 +5549,15 @@ dialog.filter-dialog .filter-sheet {
    R2B OBSIDIAN EDITORIAL — ERGONOMIE & STITCH-LOOP FIXES
    ============================================ */
 
-/* Daumen-Bottom-Dock (< 760px) */
+/* Daumen-Bottom-Dock (< 640px) */
 .mobile-bottom-dock {
   position: fixed;
   left: max(16px, var(--safe-left));
   right: max(16px, var(--safe-right));
   bottom: calc(var(--safe-bottom) + 10px);
   z-index: 75;
+  max-width: 440px;
+  margin-inline: auto;
   display: grid;
   grid-template-columns: 1fr 1fr auto 1fr 1fr;
   align-items: center;
@@ -5576,13 +5608,13 @@ dialog.filter-dialog .filter-sheet {
 .dock-plus:active {
   transform: scale(0.94);
 }
-@media (min-width: 760px) {
+@media (min-width: 640px) {
   .mobile-bottom-dock,
   .btn-filter-mob {
     display: none;
   }
 }
-@media (max-width: 759px) {
+@media (max-width: 639px) {
   .mini-active-bar {
     bottom: calc(var(--safe-bottom) + 78px);
   }
@@ -5809,12 +5841,12 @@ dialog.filter-dialog .filter-sheet {
 .scroll-top-btn.hidden {
   display: none;
 }
-@media (max-width: 759px) {
-  .mini-active-bar:not(.hidden) ~ .scroll-top-btn {
+@media (max-width: 639px) {
+  .mini-active-bar:not(.hidden):not(.is-scroll-hidden) ~ .scroll-top-btn {
     bottom: calc(var(--safe-bottom) + 148px);
   }
 }
-@media (min-width: 760px) {
+@media (min-width: 640px) {
   .scroll-top-btn {
     right: max(24px, var(--safe-right));
     bottom: calc(var(--safe-bottom) + 20px);

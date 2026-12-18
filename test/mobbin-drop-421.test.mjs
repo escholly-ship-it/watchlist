@@ -19,7 +19,7 @@ test('style.css hebt 560/600px Deckel auf >=960px Desktop auf und sichert >=48px
   assert.match(CSS_SRC, /@media\s*\(min-width:\s*960px\)[\s\S]*\.detail-modal/);
   assert.match(CSS_SRC, /@media\s*\(min-width:\s*960px\)[\s\S]*\.mag-card/);
   assert.match(CSS_SRC, /@media\s*\(min-width:\s*960px\)[\s\S]*\.magazine-modal/);
-  assert.match(CSS_SRC, /@media\s*\(max-width:\s*759px\)[\s\S]*\.occasion-strip/);
+  assert.match(CSS_SRC, /@media\s*\(max-width:\s*639px\)[\s\S]*\.occasion-strip/);
   assert.match(CSS_SRC, /\.card-qbtn\s*\{[^}]*min-width:\s*48px;[^}]*min-height:\s*48px;/s);
   assert.match(CSS_SRC, /@media\s*\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)/);
 });
