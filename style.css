@@ -802,19 +802,26 @@ h1, h2, h3, .detail-title {
   padding: 0 0 calc(var(--safe-bottom) + 20px);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
-@container workspace (min-width: 460px) {
+@container workspace (min-width: 320px) {
   .watchlist {
-    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+
+@container workspace (min-width: 480px) {
+  .watchlist {
+    grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
     gap: 10px;
   }
 }
 
 @container workspace (min-width: 700px) {
   .watchlist {
-    grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
     gap: 12px;
   }
 }
@@ -836,6 +843,7 @@ h1, h2, h3, .detail-title {
   box-shadow: var(--card-shadow);
   display: flex;
   flex-direction: column;
+  aspect-ratio: 2/3;
   content-visibility: auto;
   contain-intrinsic-size: auto 320px;
   transition: transform 0.2s ease, box-shadow 0.2s ease, z-index 0s 0.2s;
@@ -844,6 +852,7 @@ h1, h2, h3, .detail-title {
 .card-media {
   position: relative;
   width: 100%;
+  height: 100%;
   aspect-ratio: 2/3;
   overflow: hidden;
   flex: 1 0 auto;
@@ -891,7 +900,7 @@ h1, h2, h3, .detail-title {
 }
 
 .card-quick-actions {
-  display: grid;
+  display: none;
   grid-auto-flow: column;
   grid-auto-columns: minmax(48px, 1fr);
   background: var(--surface-2);
@@ -960,6 +969,9 @@ h1, h2, h3, .detail-title {
     height: 100%;
   }
   .card-quick-actions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(48px, 1fr);
     position: absolute;
     left: 6px;
     right: 6px;
@@ -1051,6 +1063,37 @@ h1, h2, h3, .detail-title {
   text-transform: uppercase;
   letter-spacing: 0.4px;
   font-weight: 600;
+}
+
+@container workspace (max-width: 479px) {
+  .watchlist:not(.is-compact) .card {
+    contain-intrinsic-size: auto 176px;
+  }
+  .watchlist:not(.is-compact) .card-overlay {
+    padding: 24px 6px 6px;
+  }
+  .watchlist:not(.is-compact) .card-title {
+    font-size: 0.72rem;
+    line-height: 1.2;
+    -webkit-line-clamp: 1;
+    margin-bottom: 0;
+  }
+  .watchlist:not(.is-compact) .card-meta {
+    display: none;
+  }
+  .watchlist:not(.is-compact) .service-logo {
+    width: 22px;
+    height: 22px;
+    top: 5px;
+    left: 5px;
+    border-radius: 6px;
+  }
+  .watchlist:not(.is-compact) .card-badge-vorgemerkt {
+    font-size: 0.58rem;
+    padding: 2px 5px;
+    top: 5px;
+    right: 5px;
+  }
 }
 
 /* Service Badge — Pill auf Poster */
@@ -5629,6 +5672,9 @@ dialog.filter-dialog .filter-sheet {
   color: var(--text-muted);
 }
 .watchlist.is-compact .card-quick-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(48px, 1fr);
   position: relative;
   inset: auto;
   opacity: 1;
@@ -5726,4 +5772,62 @@ dialog.filter-dialog .filter-sheet {
 .detail-inline-pin-panel .pin-chip {
   min-width: 48px;
   min-height: 48px;
+}
+
+/* v24: Dezente Scroll-Hilfe ("↑ Oben · X/N") fuer lange Listen */
+.scroll-top-btn {
+  position: fixed;
+  right: max(16px, var(--safe-right));
+  bottom: calc(var(--safe-bottom) + 78px);
+  z-index: 72;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  color: var(--text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.52);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.14s ease, transform 0.14s ease;
+}
+.scroll-top-btn:hover {
+  background: var(--surface-4);
+}
+.scroll-top-btn:active {
+  transform: scale(0.95);
+}
+.scroll-top-btn.hidden {
+  display: none;
+}
+@media (max-width: 759px) {
+  .mini-active-bar:not(.hidden) ~ .scroll-top-btn {
+    bottom: calc(var(--safe-bottom) + 148px);
+  }
+}
+@media (min-width: 760px) {
+  .scroll-top-btn {
+    right: max(24px, var(--safe-right));
+    bottom: calc(var(--safe-bottom) + 20px);
+  }
+  .mini-active-bar:not(.hidden) ~ .scroll-top-btn {
+    bottom: calc(var(--safe-bottom) + 92px);
+  }
+  .list-workspace.has-inspector ~ .scroll-top-btn {
+    right: 408px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scroll-top-btn {
+    transition: none;
+  }
 }

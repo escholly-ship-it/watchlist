@@ -70,7 +70,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=24">
 </head>
 <body>
   <div id="app">
@@ -476,6 +476,11 @@
         </button>
       </div>
     </div>
+    <!-- v24: Dezente Scroll-Hilfe bei langen Listen (> 520px Scroll-Tiefe) -->
+    <button class="scroll-top-btn hidden" id="scrollTopBtn" type="button" aria-label="Nach oben scrollen">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+      <span class="scroll-top-label" id="scrollTopLabel">Oben</span>
+    </button>
     <!-- R2b Daumen-Bottom-Dock (< 760px) -->
     <nav class="mobile-bottom-dock" id="mobileBottomDock" aria-label="Mobile Navigation">
       <button class="dock-tab active" type="button" data-dock-view="list" aria-pressed="true">Liste</button>
@@ -494,7 +499,7 @@
     </button>
   </div>
 
-  <script defer src="sync-merge.js"></script>
-  <script defer src="app.js"></script>
+  <script defer src="sync-merge.js?v=24"></script>
+  <script defer src="app.js?v=24"></script>
 </body>
 </html>
