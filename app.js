@@ -1196,13 +1196,13 @@ function isShortlistFull() {
 
 // ---- Render: Shortlist ----
 function renderShortlist() {
+  if (!$shortlistSection || !$shortlistTrack) return;
   const list = getShortlistItems();
 
   // Empty-State-Strategie (WL-17/REQ-P3-K): sekundaere Schienen (Shortlist,
-  // Magazin-Teaser) blenden leer komplett aus — die EINZIGE gestaltete
-  // Leeransicht der App ist die Watchlist (#emptyState). Ein Dauer-Hinweis
-  // "Shortlist leer" waere Clutter neben der vollen Watchlist (bewusste Wahl).
-  if (list.length === 0) {
+  // Magazin-Teaser) blenden leer oder bei aktivem Filter komplett aus —
+  // verhindert doppelte/ungefilterte Schienen unter gefilterter Liste.
+  if (list.length === 0 || isListFiltered()) {
     $shortlistSection.classList.add('hidden');
     return;
   }
@@ -1920,6 +1920,7 @@ function renderWatchlist() {
   renderActiveFilterChips();
   renderSeenSection(seen);
   renderTonightFocus();
+  renderShortlist();
   renderWeekStrip();
   updateFilterPill();
   updateFilterSheetUi();
@@ -1963,6 +1964,18 @@ function getTonightCandidates() {
     if (rDiff !== 0) return rDiff;
     return (b.addedAt || 0) - (a.addedAt || 0);
   });
+}
+
+function isListFiltered() {
+  return Boolean(
+    quickSearchQuery.trim()
+    || activeFilter !== 'all'
+    || activeService
+    || activeListOccasion !== 'all'
+    || activeGenre !== 'all'
+    || activeRuntime !== 'all'
+    || activeMood !== 'all'
+  );
 }
 
 function renderActiveFilterChips() {
@@ -2041,7 +2054,7 @@ function renderActiveFilterChips() {
 function renderTonightFocus() {
   if (!$tonightFocusSection || !$tonightFocusCard) return;
   const candidates = getTonightCandidates();
-  if (activeMainView !== 'list' || candidates.length === 0 || quickSearchQuery.trim()) {
+  if (activeMainView !== 'list' || candidates.length === 0 || isListFiltered()) {
     $tonightFocusSection.classList.add('hidden');
     return;
   }
@@ -2082,7 +2095,7 @@ function renderTonightFocus() {
 // Mobbin #422 M5: Retro/Tiimo horizontaler Wochen-Chronologie-Streifen
 function renderWeekStrip() {
   if (!$weekStripSection || !$weekStripTrack) return;
-  if (activeMainView !== 'list' || !Array.isArray(items) || items.length < 2) {
+  if (activeMainView !== 'list' || !Array.isArray(items) || items.length < 2 || isListFiltered()) {
     $weekStripSection.classList.add('hidden');
     return;
   }
