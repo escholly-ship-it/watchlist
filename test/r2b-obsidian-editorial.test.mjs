@@ -165,9 +165,9 @@ function loadR2bContext({ desktop = false } = {}) {
 
 test('R2b: HTML/CSS/SW setzen Zero-CLS, Zero-Blur, defer, Daumen-Dock & SWR v22 um', () => {
   assert.match(HTML_SRC, /<div class="empty-state hidden" id="emptyState">/);
-  assert.match(HTML_SRC, /<link rel="stylesheet" href="style\.css\?v=26">/);
-  assert.match(HTML_SRC, /<script defer src="sync-merge\.js\?v=26"><\/script>/);
-  assert.match(HTML_SRC, /<script defer src="app\.js\?v=26"><\/script>/);
+  assert.match(HTML_SRC, /<link rel="stylesheet" href="style\.css\?v=27">/);
+  assert.match(HTML_SRC, /<script defer src="sync-merge\.js\?v=27"><\/script>/);
+  assert.match(HTML_SRC, /<script defer src="app\.js\?v=27"><\/script>/);
   assert.match(HTML_SRC, /id="btnSearchExpand"/);
   assert.match(HTML_SRC, /id="scrollTopBtn"/);
   assert.match(HTML_SRC, /id="scrollTopLabel"/);
@@ -178,7 +178,7 @@ test('R2b: HTML/CSS/SW setzen Zero-CLS, Zero-Blur, defer, Daumen-Dock & SWR v22 
   assert.doesNotMatch(CSS_SRC, /backdrop-filter/);
   assert.match(CSS_SRC, /\.mobile-bottom-dock/);
   assert.match(CSS_SRC, /\.watchlist\.is-compact/);
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v26';/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v27';/);
   assert.match(SW_SRC, /\/\\\.\(\?:css\|js\)\$\/i\.test\(url\.pathname\)/);
   assert.match(SW_SRC, /event\.waitUntil\(networkPromise\)/);
   assert.match(SW_SRC, /trimCache\(cache, MAX_RUNTIME_ENTRIES\)/);
@@ -200,6 +200,10 @@ test('R2b: HTML/CSS/SW setzen Zero-CLS, Zero-Blur, defer, Daumen-Dock & SWR v22 
   assert.match(CSS_SRC, /\.detail-actions-row\s*>\s*button,[\s\S]*min-width:\s*max-content;[\s\S]*white-space:\s*nowrap;/);
   assert.match(CSS_SRC, /\.mag-detail-row\s*>\s*button,[\s\S]*min-width:\s*max-content;[\s\S]*white-space:\s*nowrap;/);
   assert.match(APP_SRC, /function resetOverlayScroll\(/);
+  assert.match(APP_SRC, /function isListFiltered\(/);
+  assert.match(CSS_SRC, /\.watchlist\s*\{\s*padding:\s*0 0 16px;/);
+  assert.match(CSS_SRC, /#app\.has-mini-bar \.list-workspace/);
+  assert.doesNotMatch(CSS_SRC, /#app\.has-mini-bar \.watchlist/);
   assert.match(APP_SRC, /is-scroll-hidden/);
   assert.match(APP_SRC, /updateViaCache:\s*'none'/);
   assert.match(APP_SRC, /controllerchange/);
@@ -241,6 +245,27 @@ test('R2b: Theme-Umschalter, Kompakt-Liste, 1-Tap-Quick-Add, Inline-Pin & Dock s
   ctx.switchMainView('live');
   assert.equal(ctx._getEl('dockTab_live').classList.contains('active'), true);
   assert.equal(ctx._getEl('dockTab_list').classList.contains('active'), false);
+
+  // v27: Sekundaere Schienen bei aktivem Filter ausgeblendet, nach Reset wieder sichtbar
+  ctx.switchMainView('list');
+  vm.runInContext(`
+    items = [
+      { id: 'f1', tmdbId: 101, title: 'Batman', year: '2022', type: 'movie', serviceId: 'prime', shortlist: 0, watched: false, addedAt: 200, updatedAt: 200 },
+      { id: 'f2', tmdbId: 102, title: 'Oppenheimer', year: '2023', type: 'movie', serviceId: 'apple', shortlist: null, watched: false, addedAt: 100, updatedAt: 100 },
+    ];
+    activeListOccasion = 'shortlist';
+    renderWatchlist();
+  `, ctx);
+  assert.equal(ctx._getEl('shortlistSection').classList.contains('hidden'), true);
+  assert.equal(ctx._getEl('weekStripSection').classList.contains('hidden'), true);
+  assert.equal(ctx._getEl('tonightFocusSection').classList.contains('hidden'), true);
+  vm.runInContext(`
+    activeListOccasion = 'all';
+    renderWatchlist();
+  `, ctx);
+  assert.equal(ctx._getEl('shortlistSection').classList.contains('hidden'), false);
+  assert.equal(ctx._getEl('weekStripSection').classList.contains('hidden'), false);
+  assert.equal(ctx._getEl('tonightFocusSection').classList.contains('hidden'), false);
 });
 
 test('R2c: Container Queries, Build-Share ohne Sync-Key-Leak, getShareParams & Live-Resize-Sync', () => {

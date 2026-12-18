@@ -799,7 +799,7 @@ h1, h2, h3, .detail-title {
 
 /* ---- Watchlist Grid (Container-Query & Intrinsic Fluid Columns) ---- */
 .watchlist {
-  padding: 0 0 calc(var(--safe-bottom) + 20px);
+  padding: 0 0 16px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
@@ -830,7 +830,7 @@ h1, h2, h3, .detail-title {
   .watchlist {
     grid-template-columns: repeat(auto-fill, minmax(188px, 1fr));
     gap: 12px;
-    padding-bottom: calc(var(--safe-bottom) + 24px);
+    padding-bottom: 20px;
   }
 }
 
@@ -2349,7 +2349,7 @@ body.mag-open { overflow: hidden; }
 
 /* ---- Gesehen (eingeklappt per Default) ---- */
 .seen-section {
-  padding: 0 0 calc(var(--safe-bottom) + 24px);
+  padding: 0 0 16px;
 }
 
 .seen-bar {
@@ -4989,6 +4989,7 @@ body.is-offline {
   max-width: var(--content-max);
   margin: 0 auto;
   padding-inline: max(var(--content-pad), var(--safe-left)) max(var(--content-pad), var(--safe-right));
+  padding-bottom: calc(var(--safe-bottom) + 32px);
 }
 .list-workspace-main {
   container: workspace / inline-size;
@@ -5484,11 +5485,10 @@ dialog.filter-dialog .filter-sheet {
   bottom: calc(var(--safe-bottom) + 96px);
 }
 @media (max-width: 639px) {
-  #app.has-mini-bar .watchlist,
-  #app.has-mini-bar .seen-section,
+  #app.has-mini-bar .list-workspace,
   #app.has-mini-bar .discover-view,
   #app.has-mini-bar .live-view {
-    padding-bottom: calc(var(--safe-bottom) + 156px);
+    padding-bottom: calc(var(--safe-bottom) + 168px);
   }
   .mini-active-bar.is-scroll-hidden {
     opacity: 0;
@@ -5629,11 +5629,10 @@ dialog.filter-dialog .filter-sheet {
   .mini-active-bar {
     bottom: calc(var(--safe-bottom) + 78px);
   }
-  .watchlist,
-  .seen-section,
+  .list-workspace,
   .discover-view,
   .live-view {
-    padding-bottom: calc(var(--safe-bottom) + 96px);
+    padding-bottom: calc(var(--safe-bottom) + 104px);
   }
 }
 

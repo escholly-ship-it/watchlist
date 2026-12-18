@@ -25,7 +25,8 @@
 // v24 (Cache-Freshness + Mobile 3-Spalten + Scroll-Hilfe): Network-First fuer CSS/JS, ?v=24 App-Shell & controllerchange-Reload
 // v25 (Responsive-Konsolidierung 640/960): Einklappbare Mobile-Suche (<480px), zentriertes Dock, Auto-Hide Mini-Bar
 // v26 (iOS-PWA Forensik-Fix): <dialog>-Transform-Reset, Action-Row Spezifitaet, Safe-Top-Schutz & Scroll-Reset
-const CACHE_VERSION = 'v26';
+// v27 (Filter-Layout & Dock-Clearance): Bottom-Padding auf .list-workspace, sekundaere Schienen bei Filter aus
+const CACHE_VERSION = 'v27';
 const SHELL_CACHE = `watchlist-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `watchlist-runtime-${CACHE_VERSION}`;
 const MAX_RUNTIME_ENTRIES = 180;
@@ -40,9 +41,9 @@ async function trimCache(cache, maxEntries = MAX_RUNTIME_ENTRIES) {
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
-  './style.css?v=26',
-  './sync-merge.js?v=26',
-  './app.js?v=26',
+  './style.css?v=27',
+  './sync-merge.js?v=27',
+  './app.js?v=27',
   './manifest.json',
   './favicon-16.png',
   './favicon-32.png',
