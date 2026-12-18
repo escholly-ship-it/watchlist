@@ -161,10 +161,10 @@ function loadAppContext() {
   return ctx;
 }
 
-test('Statischer Modern-Web-Guidance-Vertrag: replaceChildren(), IME-Schutz, sibling-index() mit Fallback und sw.js v21', () => {
+test('Statischer Modern-Web-Guidance-Vertrag: replaceChildren(), IME-Schutz, sibling-index() mit Fallback und sw.js v22', () => {
   assert.doesNotMatch(APP_SRC, /\.innerHTML\s*=\s*['"]['"]/);
   const replaceMatches = APP_SRC.match(/\.replaceChildren\(\)/g) || [];
-  assert.equal(replaceMatches.length, 7, `Erwartet 7 .replaceChildren()-Stellen in app.js, gefunden: ${replaceMatches.length}`);
+  assert.equal(replaceMatches.length, 9, `Erwartet 9 .replaceChildren()-Stellen in app.js, gefunden: ${replaceMatches.length}`);
 
   assert.match(
     APP_SRC,
@@ -188,7 +188,8 @@ test('Statischer Modern-Web-Guidance-Vertrag: replaceChildren(), IME-Schutz, sib
   const withoutSupportsNot = cssClean.replace(supportsFallback[0], '');
   assert.doesNotMatch(withoutSupportsNot, /\.card:nth-child\(/, 'Keine ungeschuetzten .card:nth-child-Regeln ausserhalb @supports not');
 
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v21';/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v22';/);
+  assert.match(SW_SRC, /trimCache/);
 });
 
 test('IME-Schutz im Sync-Key-Input ignoriert Enter waehrend Komposition (isComposing / keyCode 229)', () => {
