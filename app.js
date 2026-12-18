@@ -294,6 +294,8 @@ const $detailInspector = document.getElementById('detailInspector');
 const $detailInspectorClose = document.getElementById('detailInspectorClose');
 const $detailInspectorBackdrop = document.getElementById('detailInspectorBackdrop');
 const $detailInspectorContent = document.getElementById('detailInspectorContent');
+const $headerEl = typeof document.querySelector === 'function' ? document.querySelector('.header') : null;
+const $btnSearchExpand = document.getElementById('btnSearchExpand');
 const $quickSearchInput = document.getElementById('quickSearchInput');
 const $quickSearchClear = document.getElementById('quickSearchClear');
 const $quickSearchKbd = document.getElementById('quickSearchKbd');
@@ -3218,11 +3220,28 @@ function bindEvents() {
   }
 
   if ($quickSearchInput) {
+    const isMobileSearchOpen = () => Boolean($headerEl && $headerEl.classList && $headerEl.classList.contains('is-search-open'));
     const syncQuickSearchUi = () => {
       const hasVal = !!$quickSearchInput.value;
-      if ($quickSearchClear) $quickSearchClear.classList.toggle('hidden', !hasVal);
+      if ($quickSearchClear) $quickSearchClear.classList.toggle('hidden', !hasVal && !isMobileSearchOpen());
       if ($quickSearchKbd) $quickSearchKbd.classList.toggle('hidden', hasVal);
     };
+    const openMobileHeaderSearch = () => {
+      if ($headerEl && $headerEl.classList) $headerEl.classList.add('is-search-open');
+      if ($btnSearchExpand) $btnSearchExpand.setAttribute('aria-expanded', 'true');
+      syncQuickSearchUi();
+    };
+    const closeMobileHeaderSearch = () => {
+      if ($headerEl && $headerEl.classList) $headerEl.classList.remove('is-search-open');
+      if ($btnSearchExpand) $btnSearchExpand.setAttribute('aria-expanded', 'false');
+      syncQuickSearchUi();
+    };
+    if ($btnSearchExpand) {
+      $btnSearchExpand.addEventListener('click', () => {
+        openMobileHeaderSearch();
+        if (typeof $quickSearchInput.focus === 'function') $quickSearchInput.focus();
+      });
+    }
     $quickSearchInput.addEventListener('input', () => {
       quickSearchQuery = $quickSearchInput.value;
       syncQuickSearchUi();
@@ -3238,17 +3257,28 @@ function bindEvents() {
           syncQuickSearchUi();
           renderWatchlist();
         } else {
-          $quickSearchInput.blur();
+          closeMobileHeaderSearch();
+          if (typeof $quickSearchInput.blur === 'function') $quickSearchInput.blur();
         }
       }
     });
+    $quickSearchInput.addEventListener('blur', () => {
+      if (!$quickSearchInput.value.trim()) closeMobileHeaderSearch();
+    });
     if ($quickSearchClear) {
       $quickSearchClear.addEventListener('click', () => {
+        const wasMobileOpen = isMobileSearchOpen();
         quickSearchQuery = '';
         $quickSearchInput.value = '';
-        syncQuickSearchUi();
-        renderWatchlist();
-        $quickSearchInput.focus();
+        if (wasMobileOpen) {
+          closeMobileHeaderSearch();
+          renderWatchlist();
+          if (typeof $quickSearchInput.blur === 'function') $quickSearchInput.blur();
+        } else {
+          syncQuickSearchUi();
+          renderWatchlist();
+          if (typeof $quickSearchInput.focus === 'function') $quickSearchInput.focus();
+        }
       });
     }
   }
@@ -3625,6 +3655,11 @@ function bindEvents() {
         || ($trailerModal && $trailerModal.classList.contains('open'));
       if (!isField && !modalOpen && $quickSearchInput) {
         e.preventDefault();
+        if (typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth < 480) {
+          if ($headerEl && $headerEl.classList) $headerEl.classList.add('is-search-open');
+          if ($btnSearchExpand) $btnSearchExpand.setAttribute('aria-expanded', 'true');
+          if ($quickSearchClear) $quickSearchClear.classList.remove('hidden');
+        }
         $quickSearchInput.focus();
         return;
       }
@@ -5653,11 +5688,15 @@ if ($magClose) $magClose.addEventListener('click', closeMagazineReader);
 let scrollTopRaf = 0;
 
 function updateScrollTopBtn() {
-  if (!$scrollTopBtn) return;
   const docEl = document.documentElement;
   const y = (typeof window !== 'undefined' && typeof window.scrollY === 'number')
     ? window.scrollY
     : (docEl && typeof docEl.scrollTop === 'number' ? docEl.scrollTop : 0);
+  if ($miniActiveBar) {
+    const isPhoneWidth = typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth < 640;
+    $miniActiveBar.classList.toggle('is-scroll-hidden', isPhoneWidth && y > 240);
+  }
+  if (!$scrollTopBtn) return;
   const visible = y > 520;
   $scrollTopBtn.classList.toggle('hidden', !visible);
   if (visible && $scrollTopLabel) {
@@ -5697,6 +5736,7 @@ function setupScrollTopUi() {
         updateScrollTopBtn();
       }
     }, { passive: true });
+    window.addEventListener('resize', updateScrollTopBtn, { passive: true });
   }
   updateScrollTopBtn();
 }

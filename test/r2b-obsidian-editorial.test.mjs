@@ -165,9 +165,10 @@ function loadR2bContext({ desktop = false } = {}) {
 
 test('R2b: HTML/CSS/SW setzen Zero-CLS, Zero-Blur, defer, Daumen-Dock & SWR v22 um', () => {
   assert.match(HTML_SRC, /<div class="empty-state hidden" id="emptyState">/);
-  assert.match(HTML_SRC, /<link rel="stylesheet" href="style\.css\?v=24">/);
-  assert.match(HTML_SRC, /<script defer src="sync-merge\.js\?v=24"><\/script>/);
-  assert.match(HTML_SRC, /<script defer src="app\.js\?v=24"><\/script>/);
+  assert.match(HTML_SRC, /<link rel="stylesheet" href="style\.css\?v=25">/);
+  assert.match(HTML_SRC, /<script defer src="sync-merge\.js\?v=25"><\/script>/);
+  assert.match(HTML_SRC, /<script defer src="app\.js\?v=25"><\/script>/);
+  assert.match(HTML_SRC, /id="btnSearchExpand"/);
   assert.match(HTML_SRC, /id="scrollTopBtn"/);
   assert.match(HTML_SRC, /id="scrollTopLabel"/);
   assert.match(HTML_SRC, /id="mobileBottomDock"/);
@@ -177,7 +178,7 @@ test('R2b: HTML/CSS/SW setzen Zero-CLS, Zero-Blur, defer, Daumen-Dock & SWR v22 
   assert.doesNotMatch(CSS_SRC, /backdrop-filter/);
   assert.match(CSS_SRC, /\.mobile-bottom-dock/);
   assert.match(CSS_SRC, /\.watchlist\.is-compact/);
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v24';/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v25';/);
   assert.match(SW_SRC, /\/\\\.\(\?:css\|js\)\$\/i\.test\(url\.pathname\)/);
   assert.match(SW_SRC, /event\.waitUntil\(networkPromise\)/);
   assert.match(SW_SRC, /trimCache\(cache, MAX_RUNTIME_ENTRIES\)/);
@@ -189,6 +190,11 @@ test('R2b: HTML/CSS/SW setzen Zero-CLS, Zero-Blur, defer, Daumen-Dock & SWR v22 
   assert.match(CSS_SRC, /\.card-quick-actions\s*\{[^}]*display:\s*none;/s);
   assert.match(CSS_SRC, /\.watchlist\.is-compact\s+\.card-quick-actions\s*\{[^}]*display:\s*grid;/s);
   assert.match(CSS_SRC, /\.scroll-top-btn\s*\{/);
+  assert.match(CSS_SRC, /\.header\.is-search-open/);
+  assert.match(CSS_SRC, /\.mobile-bottom-dock\s*\{[^}]*max-width:\s*440px;/s);
+  assert.match(CSS_SRC, /\.mini-active-bar\.is-scroll-hidden\s*\{/);
+  assert.doesNotMatch(CSS_SRC, /@media\s*\((?:min|max)-width:\s*(?:759|760)px\)/);
+  assert.match(APP_SRC, /is-scroll-hidden/);
   assert.match(APP_SRC, /updateViaCache:\s*'none'/);
   assert.match(APP_SRC, /controllerchange/);
   assert.match(APP_SRC, /function updateScrollTopBtn\(/);
