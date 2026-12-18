@@ -22,7 +22,8 @@
 // v21 (S4/S6/E1 Welle 2): 180°-Temperatur-Kontrast (Warm-Bernstein exklusiv auf + & Sync-CTA), gedämpfte Fokus-Badges
 // v22 (R2b Obsidian Editorial): Stale-While-Revalidate fuer App-Shell-Assets + LRU-Cap fuer RUNTIME_CACHE
 // v23 (R2c Responsive + Weiterleiten): Container Queries, Inspector-Resize-Sync & iMessage-Share
-const CACHE_VERSION = 'v23';
+// v24 (Cache-Freshness + Mobile 3-Spalten + Scroll-Hilfe): Network-First fuer CSS/JS, ?v=24 App-Shell & controllerchange-Reload
+const CACHE_VERSION = 'v24';
 const SHELL_CACHE = `watchlist-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `watchlist-runtime-${CACHE_VERSION}`;
 const MAX_RUNTIME_ENTRIES = 180;
@@ -37,9 +38,9 @@ async function trimCache(cache, maxEntries = MAX_RUNTIME_ENTRIES) {
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
-  './style.css',
-  './sync-merge.js',
-  './app.js',
+  './style.css?v=24',
+  './sync-merge.js?v=24',
+  './app.js?v=24',
   './manifest.json',
   './favicon-16.png',
   './favicon-32.png',
@@ -96,8 +97,28 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Same-origin static assets (CSS, JS, Icons, Manifest) -> Stale-While-Revalidate
-  //    Sofort-Start aus dem Cache, waehrend frische Assets im Hintergrund aktualisiert werden.
+  // 2a. Same-origin Code-Assets (CSS, JS) -> Network-First mit Cache-Fallback
+  //     Verhindert veraltete Styles/Logik nach Releases in Safari/PWA.
+  if (url.origin === self.location.origin && /\.(?:css|js)$/i.test(url.pathname)) {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
+          }
+          return response;
+        })
+        .catch(async () => {
+          const cache = await caches.open(SHELL_CACHE);
+          return (await cache.match(request, { ignoreSearch: true })) || new Response('', { status: 504 });
+        })
+    );
+    return;
+  }
+
+  // 2b. Uebrige same-origin static assets (Icons, Manifest, HTML-Shell) -> Stale-While-Revalidate
+  //     Sofort-Start aus dem Cache, waehrend frische Assets im Hintergrund aktualisiert werden.
   if (url.origin === self.location.origin) {
     event.respondWith(
       caches.open(SHELL_CACHE).then(async (cache) => {

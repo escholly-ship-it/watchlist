@@ -165,8 +165,11 @@ function loadR2bContext({ desktop = false } = {}) {
 
 test('R2b: HTML/CSS/SW setzen Zero-CLS, Zero-Blur, defer, Daumen-Dock & SWR v22 um', () => {
   assert.match(HTML_SRC, /<div class="empty-state hidden" id="emptyState">/);
-  assert.match(HTML_SRC, /<script defer src="sync-merge\.js"><\/script>/);
-  assert.match(HTML_SRC, /<script defer src="app\.js"><\/script>/);
+  assert.match(HTML_SRC, /<link rel="stylesheet" href="style\.css\?v=24">/);
+  assert.match(HTML_SRC, /<script defer src="sync-merge\.js\?v=24"><\/script>/);
+  assert.match(HTML_SRC, /<script defer src="app\.js\?v=24"><\/script>/);
+  assert.match(HTML_SRC, /id="scrollTopBtn"/);
+  assert.match(HTML_SRC, /id="scrollTopLabel"/);
   assert.match(HTML_SRC, /id="mobileBottomDock"/);
   assert.match(HTML_SRC, /id="btnThemeToggle"/);
   assert.match(HTML_SRC, /id="btnListDensity"/);
@@ -174,9 +177,21 @@ test('R2b: HTML/CSS/SW setzen Zero-CLS, Zero-Blur, defer, Daumen-Dock & SWR v22 
   assert.doesNotMatch(CSS_SRC, /backdrop-filter/);
   assert.match(CSS_SRC, /\.mobile-bottom-dock/);
   assert.match(CSS_SRC, /\.watchlist\.is-compact/);
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v23';/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v24';/);
+  assert.match(SW_SRC, /\/\\\.\(\?:css\|js\)\$\/i\.test\(url\.pathname\)/);
   assert.match(SW_SRC, /event\.waitUntil\(networkPromise\)/);
   assert.match(SW_SRC, /trimCache\(cache, MAX_RUNTIME_ENTRIES\)/);
+  assert.match(CSS_SRC, /--content-pad:\s*var\(--content-gutter\);/);
+  assert.doesNotMatch(CSS_SRC, /--content-pad:[^\n]*calc\(\(100% - var\(--content-max\)\) \/ 2\)/);
+  assert.match(CSS_SRC, /\.tonight-focus-section\s*\{[^}]*max-width:\s*none;/s);
+  assert.match(CSS_SRC, /\.occasion-strip\s*\{[^}]*max-width:\s*none;/s);
+  assert.match(CSS_SRC, /@container workspace\s*\(min-width:\s*320px\)[\s\S]*?repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(CSS_SRC, /\.card-quick-actions\s*\{[^}]*display:\s*none;/s);
+  assert.match(CSS_SRC, /\.watchlist\.is-compact\s+\.card-quick-actions\s*\{[^}]*display:\s*grid;/s);
+  assert.match(CSS_SRC, /\.scroll-top-btn\s*\{/);
+  assert.match(APP_SRC, /updateViaCache:\s*'none'/);
+  assert.match(APP_SRC, /controllerchange/);
+  assert.match(APP_SRC, /function updateScrollTopBtn\(/);
 });
 
 test('R2b: Theme-Umschalter, Kompakt-Liste, 1-Tap-Quick-Add, Inline-Pin & Dock synchronisieren sauber', async () => {

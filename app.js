@@ -335,6 +335,8 @@ const $btnListDensity = document.getElementById('btnListDensity');
 const $activeFilterChips = document.getElementById('activeFilterChips');
 const $mobileBottomDock = document.getElementById('mobileBottomDock');
 const $btnDockAdd = document.getElementById('btnDockAdd');
+const $scrollTopBtn = document.getElementById('scrollTopBtn');
+const $scrollTopLabel = document.getElementById('scrollTopLabel');
 const $magazineModal = document.getElementById('magazineModal');
 const $magazineModalBody = document.getElementById('magazineModalBody');
 const $trailerModal = document.getElementById('trailerModal');
@@ -441,7 +443,7 @@ function closeOverlay(overlayEl, restoreFocus = true){
 }
 
 function setBackgroundInert(on){
-  document.querySelectorAll('#app > header, #app > #pillRow, #app > #discoverView, #app > #liveView, #app > #tonightFocusSection, #app > #weekStripSection, #app > #shortlistSection, #app > #listWorkspace, #app > #watchlist, #app > #seenSection, #app > #miniActiveBar, #app > #mobileJumpPill, #app > #mobileBottomDock').forEach(el => { if(on) el.setAttribute('inert',''); else el.removeAttribute('inert'); });
+  document.querySelectorAll('#app > header, #app > #pillRow, #app > #discoverView, #app > #liveView, #app > #tonightFocusSection, #app > #weekStripSection, #app > #shortlistSection, #app > #listWorkspace, #app > #watchlist, #app > #seenSection, #app > #miniActiveBar, #app > #scrollTopBtn, #app > #mobileJumpPill, #app > #mobileBottomDock').forEach(el => { if(on) el.setAttribute('inert',''); else el.removeAttribute('inert'); });
 }
 
 function focusables(root){
@@ -3331,6 +3333,7 @@ function bindEvents() {
     });
   }
   if ($btnDockAdd) $btnDockAdd.addEventListener('click', () => openAddModal());
+  setupScrollTopUi();
   const $filterClose = document.getElementById('filterClose');
   if ($filterClose) $filterClose.addEventListener('click', closeFilterSheet);
   bindDialogLightDismiss($filterModal, closeFilterSheet);
@@ -4309,6 +4312,7 @@ function switchMainView(view) {
   renderWeekStrip();
   updateMobileJumpPill();
   renderMiniActiveBar();
+  updateScrollTopBtn();
 
   if (next === 'discover') {
     renderDiscoverView();
@@ -5645,11 +5649,73 @@ if ($magazineModalBody) {
 const $magClose = document.getElementById('magazineClose');
 if ($magClose) $magClose.addEventListener('click', closeMagazineReader);
 
+// ---- Scroll-to-Top Hilfe (v24) ----
+let scrollTopRaf = 0;
+
+function updateScrollTopBtn() {
+  if (!$scrollTopBtn) return;
+  const docEl = document.documentElement;
+  const y = (typeof window !== 'undefined' && typeof window.scrollY === 'number')
+    ? window.scrollY
+    : (docEl && typeof docEl.scrollTop === 'number' ? docEl.scrollTop : 0);
+  const visible = y > 520;
+  $scrollTopBtn.classList.toggle('hidden', !visible);
+  if (visible && $scrollTopLabel) {
+    const total = (activeMainView === 'list' && $watchlist && typeof $watchlist.querySelectorAll === 'function')
+      ? $watchlist.querySelectorAll('.card').length
+      : 0;
+    if (total >= 12) {
+      const scrollH = docEl && typeof docEl.scrollHeight === 'number' ? docEl.scrollHeight : 0;
+      const winH = (typeof window !== 'undefined' && typeof window.innerHeight === 'number') ? window.innerHeight : 0;
+      const maxScroll = Math.max(1, scrollH - winH);
+      const current = Math.min(total, Math.max(1, Math.round((y / maxScroll) * total)));
+      $scrollTopLabel.textContent = `${current}/${total}`;
+    } else {
+      $scrollTopLabel.textContent = 'Oben';
+    }
+  }
+}
+
+function setupScrollTopUi() {
+  if ($scrollTopBtn) {
+    $scrollTopBtn.addEventListener('click', () => {
+      const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (typeof window.scrollTo === 'function') {
+        window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+      }
+    });
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('scroll', () => {
+      if (scrollTopRaf) return;
+      if (typeof window.requestAnimationFrame === 'function') {
+        scrollTopRaf = window.requestAnimationFrame(() => {
+          scrollTopRaf = 0;
+          updateScrollTopBtn();
+        });
+      } else {
+        updateScrollTopBtn();
+      }
+    }, { passive: true });
+  }
+  updateScrollTopBtn();
+}
+
 // ---- Service Worker & Offline / Install UI ----
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let swReloading = false;
+  if (typeof navigator.serviceWorker.addEventListener === 'function') {
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || swReloading) return;
+      swReloading = true;
+      window.location.reload();
+    });
+  }
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').then((reg) => {
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+      reg.update().catch(() => {});
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') reg.update().catch(() => {});
       });
