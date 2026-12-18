@@ -16,7 +16,7 @@ test('Mobbin #422: Wochen-Streifen, Undo-Close und Mobile-Jump-Pill sind in HTML
   assert.match(HTML_SRC, /id="weekStripSection"/);
   assert.match(HTML_SRC, /id="weekStripTrack"/);
   assert.match(HTML_SRC, /id="mobileJumpPill"/);
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v22';/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v23';/);
 
   assert.match(CSS_SRC, /\.week-strip-track\s*\{[^}]*scroll-snap-type:\s*x mandatory;[^}]*scroll-padding-inline:\s*16px;/s);
   assert.match(CSS_SRC, /\.mobile-jump-pill\s*\{[^}]*min-width:\s*48px;[^}]*min-height:\s*48px;/s);
@@ -118,9 +118,8 @@ test('Mobbin #422: renderWeekStrip, updateMobileJumpPill und Shortlist-Undo funk
   assert.match(track.children[2].className, /week-card-add/);
 
   const jumpPill = getEl('mobileJumpPill');
-  assert.equal(jumpPill.classList.contains('hidden'), false);
-  assert.equal(getEl('mobileJumpLabel').textContent, 'Live · 20:15');
+  assert.equal(jumpPill.classList.contains('hidden'), true);
   vm.runInContext(`switchMainView('live');`, ctx);
-  assert.equal(getEl('mobileJumpLabel').textContent, 'Zur Liste');
+  assert.equal(jumpPill.classList.contains('hidden'), true);
   assert.equal(section.classList.contains('hidden'), true);
 });

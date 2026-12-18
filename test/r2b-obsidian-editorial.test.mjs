@@ -174,7 +174,7 @@ test('R2b: HTML/CSS/SW setzen Zero-CLS, Zero-Blur, defer, Daumen-Dock & SWR v22 
   assert.doesNotMatch(CSS_SRC, /backdrop-filter/);
   assert.match(CSS_SRC, /\.mobile-bottom-dock/);
   assert.match(CSS_SRC, /\.watchlist\.is-compact/);
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v22';/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v23';/);
   assert.match(SW_SRC, /event\.waitUntil\(networkPromise\)/);
   assert.match(SW_SRC, /trimCache\(cache, MAX_RUNTIME_ENTRIES\)/);
 });
@@ -214,4 +214,67 @@ test('R2b: Theme-Umschalter, Kompakt-Liste, 1-Tap-Quick-Add, Inline-Pin & Dock s
   ctx.switchMainView('live');
   assert.equal(ctx._getEl('dockTab_live').classList.contains('active'), true);
   assert.equal(ctx._getEl('dockTab_list').classList.contains('active'), false);
+});
+
+test('R2c: Container Queries, Build-Share ohne Sync-Key-Leak, getShareParams & Live-Resize-Sync', () => {
+  assert.match(CSS_SRC, /container:\s*workspace\s*\/\s*inline-size;/);
+  assert.match(CSS_SRC, /container:\s*discover\s*\/\s*inline-size;/);
+  assert.match(CSS_SRC, /container:\s*live\s*\/\s*inline-size;/);
+  assert.match(CSS_SRC, /@container workspace\s*\(/);
+  assert.match(CSS_SRC, /\.mobile-jump-pill\s*\{\s*display:\s*none\s*!important;\s*\}/);
+
+  const mqListeners = [];
+  let matchesDesktop = true;
+  const ctx = loadR2bContext({ desktop: true });
+  ctx.window.matchMedia = (q) => ({
+    get matches() { return q === '(min-width: 960px)' ? matchesDesktop : false; },
+    addEventListener(evt, fn) { if (q === '(min-width: 960px)' && evt === 'change') mqListeners.push(fn); },
+  });
+  ctx.window.location.href = 'https://escholly-ship-it.github.io/watchlist/?key=SECRET_SYNC_KEY_123456789012345678901234&share=movie:501&yt=dQw4w9WgXcQ&send=1';
+  ctx.window.location.origin = 'https://escholly-ship-it.github.io';
+  ctx.window.location.pathname = '/watchlist/';
+  ctx.window.location.search = '?key=SECRET_SYNC_KEY_123456789012345678901234&share=movie:501&yt=dQw4w9WgXcQ&send=1';
+
+  const payload = ctx.buildSharePayload({
+    title: 'Give Me Some Sugar',
+    year: '2025',
+    type: 'movie',
+    tmdbId: 501,
+    serviceLabel: 'ARD Mediathek',
+    trailerKey: 'dQw4w9WgXcQ',
+  });
+  assert.match(payload.trailerUrl, /^https:\/\/youtu\.be\/dQw4w9WgXcQ$/);
+  assert.equal(payload.shareUrl, 'https://escholly-ship-it.github.io/watchlist/?share=movie%3A501');
+  assert.doesNotMatch(payload.text, /SECRET_SYNC_KEY/);
+  assert.doesNotMatch(payload.shareUrl, /key=/);
+  assert.match(payload.text, /Give Me Some Sugar/);
+
+  const parsedShare = ctx.getShareParams();
+  assert.deepEqual(JSON.parse(JSON.stringify(parsedShare)), {
+    mediaType: 'movie',
+    tmdbId: 501,
+    ytKey: 'dQw4w9WgXcQ',
+    shareTitle: null,
+    sendMode: true,
+  });
+
+  ctx.bindEvents();
+  vm.runInContext(`
+    SYNC_ENABLED = true;
+    items = [{ id: 's1', tmdbId: 501, title: 'Give Me Some Sugar', year: '2025', type: 'movie', serviceId: 'ard', watched: false, addedAt: 100, updatedAt: 100 }];
+    openDetail(items[0]);
+  `, ctx);
+  assert.equal(ctx._getEl('detailInspector').classList.contains('hidden'), false);
+  assert.equal(ctx._getEl('detailModal').open, false);
+
+  matchesDesktop = false;
+  mqListeners.forEach((fn) => fn({ matches: false }));
+  assert.equal(ctx._getEl('detailInspector').classList.contains('hidden'), true);
+  assert.equal(ctx._getEl('listWorkspace').classList.contains('has-inspector'), false);
+  assert.equal(ctx._getEl('detailModal').open, true);
+
+  matchesDesktop = true;
+  mqListeners.forEach((fn) => fn({ matches: true }));
+  assert.equal(ctx._getEl('detailModal').open, false);
+  assert.equal(ctx._getEl('detailInspector').classList.contains('hidden'), false);
 });
