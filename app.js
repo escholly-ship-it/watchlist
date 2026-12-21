@@ -668,6 +668,44 @@ async function handleAutoAdd(tmdbId, mediaType) {
   cleanAutoAddParams();
 }
 
+function showCopyConfirmPill(message) {
+  let pill = document.getElementById('copyConfirmPill');
+  if (!pill) {
+    pill = document.createElement('div');
+    pill.id = 'copyConfirmPill';
+    pill.className = 'copy-confirm-pill';
+    pill.setAttribute('role', 'status');
+    pill.setAttribute('aria-live', 'polite');
+
+    const text = document.createElement('span');
+    text.className = 'copy-confirm-pill-text';
+    pill.appendChild(text);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'copy-confirm-pill-close';
+    closeBtn.setAttribute('aria-label', 'Hinweis schließen');
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', () => {
+      pill.classList.remove('open');
+      if (pill._timer) {
+        clearTimeout(pill._timer);
+        pill._timer = null;
+      }
+    });
+    pill.appendChild(closeBtn);
+    document.body.appendChild(pill);
+  }
+  const textEl = pill.querySelector('.copy-confirm-pill-text');
+  if (textEl) textEl.textContent = message;
+  pill.classList.add('open');
+  if (pill._timer) clearTimeout(pill._timer);
+  pill._timer = setTimeout(() => {
+    pill.classList.remove('open');
+    pill._timer = null;
+  }, 4000);
+}
+
 function showAutoAddToast(message, type) {
   let toast = document.getElementById('autoAddToast');
   if (!toast) {
@@ -3660,7 +3698,7 @@ function bindEvents() {
       const shareUrl = `${window.location.origin}${window.location.pathname}?key=${encodeURIComponent(key)}`;
       try {
         await navigator.clipboard.writeText(shareUrl);
-        showAutoAddToast('✓ Share-URL in Zwischenablage kopiert', 'success');
+        showCopyConfirmPill('Link in Zwischenablage kopiert');
       } catch (_) {
         $syncKeyInput.value = shareUrl;
         $syncKeyInput.select();

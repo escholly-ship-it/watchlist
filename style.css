@@ -5873,3 +5873,83 @@ dialog.filter-dialog .filter-sheet {
     transition: none;
   }
 }
+
+/* Mobbin Drop #426 (M18 + M19): #addModal Chips direkt über der Tastatur (390×844) + schließbare Kopier-Bestätigungspille */
+@media (max-width: 600px) {
+  #addModal .service-select {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 140px - var(--safe-bottom));
+    padding-bottom: max(12px, var(--safe-bottom));
+  }
+  #addModal .service-grid {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 8px;
+    padding-bottom: 6px;
+    scroll-padding-inline: 16px;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  #addModal .service-grid > * {
+    flex: 0 0 auto;
+    min-height: 44px;
+  }
+  #addModal .btn-save {
+    position: sticky;
+    bottom: max(8px, var(--safe-bottom));
+    z-index: 2;
+    min-height: 48px;
+  }
+}
+
+.copy-confirm-pill {
+  position: fixed;
+  top: max(12px, var(--safe-top));
+  left: 50%;
+  transform: translate(-50%, -16px);
+  z-index: 10000;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  padding: 6px 6px 6px 14px;
+  border-radius: 999px;
+  background: #15803d;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.32);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.copy-confirm-pill.open {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+}
+.copy-confirm-pill-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.copy-confirm-pill-close:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .copy-confirm-pill {
+    transition: none;
+  }
+}
