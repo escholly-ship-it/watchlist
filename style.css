@@ -1678,7 +1678,7 @@ h1, h2, h3, .detail-title {
 .service-btn.selected {
   border-color: var(--svc-color);
   background: var(--surface-3);
-  color: white;
+  color: var(--text);
 }
 @supports (color: color-mix(in srgb, red, blue)) {
   .service-btn.selected { background: color-mix(in srgb, var(--svc-color) 18%, transparent); }
