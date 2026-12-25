@@ -25,7 +25,7 @@ Zwei-Welten-Ergonomie auf gemeinsamer Token-Grammatik:
 | `--cta-warm` | `#F59E0B` | `#D97706` | Exklusiv `+`, Fokus, Primär-Aktion |
 | `--cta-warm-ink` | `#140B02` | `#FFFFFF` | Text auf Bernstein |
 | `--green` | `#46D369` | `#46D369` | Verfügbar, Erfolg |
-| `--danger` | `#FF7A7A` | — | Fehler, destruktive Bestätigung |
+| `--danger` | `#FF6B6B` | `#DC2626` | Fehler, destruktive Bestätigung |
 
 ## 3. Typografie-Hierarchie
 - **Display & Wortmarke:** `Space Grotesk` (`600/700`, `-0.03em` Tracking) für `watch.list`, Bereichsköpfe und Dialogtitel.

@@ -1237,7 +1237,7 @@ h1, h2, h3, .detail-title {
   font-size: var(--fs-xs);
 }
 
-.visually-hidden:where(:not(:focus-within, :active)) {
+.visually-hidden:not(:focus-within):not(:active) {
   position: absolute !important;
   clip-path: inset(50%) !important;
   overflow: hidden !important;
@@ -1333,6 +1333,17 @@ h1, h2, h3, .detail-title {
 .btn-sync-danger:hover {
   background: rgba(255, 122, 122, 0.28);
   color: var(--text);
+}
+
+html[data-theme="light"] .btn-sync-danger {
+  background: rgba(220, 38, 38, 0.12);
+  border-color: rgba(153, 27, 27, 0.35);
+  color: #991b1b;
+}
+
+html[data-theme="light"] .btn-sync-danger:hover {
+  background: rgba(220, 38, 38, 0.22);
+  color: #7f1d1d;
 }
 
 .btn-sync-secondary:active {
@@ -2217,6 +2228,11 @@ h1, h2, h3, .detail-title {
   font-weight: 700;
 }
 
+html[data-theme="light"] .btn-empty-action-primary {
+  background: #b45309;
+  color: #ffffff;
+}
+
 .btn-empty-action:focus-visible {
   outline: 2px solid var(--cta-warm);
   outline-offset: 2px;
@@ -2227,8 +2243,10 @@ h1, h2, h3, .detail-title {
 }
 
 /* ---- Animations ---- */
+/* Start at opacity: 1 so cards paint immediately even when a compositor
+   (e.g. offscreen WebKit or TV WebView) holds frame 0 of the animation. */
 @keyframes fadeInUp {
-  from { opacity: 0; transform: translateY(12px); }
+  from { opacity: 1; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -4262,7 +4280,7 @@ body.is-offline {
 
 .btn-hub-add {
   flex: 1;
-  min-width: 0;
+  min-width: 48px;
   min-height: 48px;
   padding: 0 8px;
   border-radius: 10px;

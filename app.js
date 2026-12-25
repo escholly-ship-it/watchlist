@@ -554,10 +554,18 @@ function closeSyncModal() {
 
 function restorePreviousSyncList(snapshot) {
   if (!snapshot || !snapshot.key) return;
+  syncSwitchEpoch++;
+  syncRunId++;
+  syncRunning = false;
+  syncAgain = false;
+  clearTimeout(retryTimer);
+  retryTimer = null;
+  clearTimeout(syncSpinTimer);
+  if (syncStatus === 'syncing') setSyncStatus('idle');
   SYNC_KEY = snapshot.key;
   SYNC_ENABLED = true;
-  items = Array.isArray(snapshot.items) ? snapshot.items : [];
-  deletedItems = Array.isArray(snapshot.deletedItems) ? snapshot.deletedItems : [];
+  items = Array.isArray(snapshot.items) ? snapshot.items.map((it) => ({ ...it })) : [];
+  deletedItems = Array.isArray(snapshot.deletedItems) ? snapshot.deletedItems.map((it) => ({ ...it })) : [];
   magazine = snapshot.magazine || null;
   activeMagProvider = snapshot.activeMagProvider || 'all';
   lsSet('watchlist_sync_key', SYNC_KEY);
@@ -594,13 +602,21 @@ async function applySyncKey(rawInput, opts = {}) {
     ? {
         key: SYNC_KEY,
         items: items.map((it) => ({ ...it })),
-        deletedItems: [...deletedItems],
+        deletedItems: deletedItems.map((it) => ({ ...it })),
         magazine,
         activeMagProvider,
         unsent: lsGet(UNSENT_KEY),
       }
     : null;
   if (switching) {
+    syncSwitchEpoch++;
+    syncRunId++;
+    syncRunning = false;
+    syncAgain = false;
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    clearTimeout(syncSpinTimer);
+    if (syncStatus === 'syncing') setSyncStatus('idle');
     items = [];
     deletedItems = [];
     magazine = null;
@@ -635,10 +651,15 @@ async function applySyncKey(rawInput, opts = {}) {
     });
   }
 
+  const reqKey = SYNC_KEY;
+  const reqEpoch = syncSwitchEpoch;
   const pulled = await pullFromServer();
+  if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return;
   if (pulled) {
     await resolveVorgemerkt();
+    if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return;
     await fetchMagazine();
+    if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return;
     renderMagazinePill();
     showAutoAddToast(`✓ Liste geladen (${items.length} Titel)`, 'success');
   } else {
@@ -1073,6 +1094,8 @@ let syncAgain = false;
 let retryTimer = null;
 let retryIndex = 0;
 let localChangeSeq = 0;
+let syncSwitchEpoch = 0;
+let syncRunId = 0;
 
 function hasMerge() {
   return typeof SyncMerge !== 'undefined';
@@ -1126,15 +1149,21 @@ async function syncWithServer() {
   syncRunning = true;
   clearTimeout(retryTimer);
   retryTimer = null;
+  const reqKey = SYNC_KEY;
+  const reqEpoch = syncSwitchEpoch;
+  const myRun = ++syncRunId;
+  const isStale = () => reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY;
   let pulled = false;
   try {
     // WL-40: Ladezeichen erst bei spuerbarer Dauer; kurzes Holen bleibt still.
     syncSpinShown = false;
     clearTimeout(syncSpinTimer);
     syncSpinTimer = setTimeout(() => { syncSpinShown = true; setSyncStatus('syncing'); }, 800);
-    const res = await fetchT(SYNC_URL, { headers: { 'X-API-Key': SYNC_KEY }, cache: 'no-store' });
+    const res = await fetchT(SYNC_URL, { headers: { 'X-API-Key': reqKey }, cache: 'no-store' });
+    if (isStale()) return false;
     if (!res.ok) { const e = new Error(`HTTP ${res.status}`); e.status = res.status; throw e; }
     const data = await res.json();
+    if (isStale()) return false;
     const remote = Array.isArray(data.items) ? data.items : [];
 
     const before = JSON.stringify(allLocalItems());
@@ -1151,9 +1180,10 @@ async function syncWithServer() {
       const seq = localChangeSeq;
       const put = await fetchT(SYNC_URL, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'X-API-Key': SYNC_KEY },
+        headers: { 'Content-Type': 'application/json', 'X-API-Key': reqKey },
         body: JSON.stringify({ items: allLocalItems() }),
       });
+      if (isStale()) return false;
       if (!put.ok) { const e = new Error(`HTTP ${put.status}`); e.status = put.status; throw e; }
       // Aenderungen waehrend des Sendens bleiben ungesendet -> Folgelauf.
       if (seq === localChangeSeq) lsRemove(UNSENT_KEY);
@@ -1166,6 +1196,7 @@ async function syncWithServer() {
     if (syncSpinShown || recovered) setSyncStatus('synced');
     else if (syncStatus === 'syncing') setSyncStatus('idle');
   } catch (err) {
+    if (isStale()) return false;
     console.error('Sync error:', err);
     syncProblem = err && err.status === 401 ? 'auth' : 'fail';
     setSyncStatus('error');
@@ -1174,11 +1205,13 @@ async function syncWithServer() {
     if (syncProblem !== 'auth') scheduleRetry();
   } finally {
     clearTimeout(syncSpinTimer);
-    syncRunning = false;
-    endFirstSync();
-    if (syncAgain) {
-      syncAgain = false;
-      syncWithServer();
+    if (myRun === syncRunId) syncRunning = false;
+    if (!isStale()) {
+      endFirstSync();
+      if (syncAgain) {
+        syncAgain = false;
+        syncWithServer();
+      }
     }
   }
   return pulled;
@@ -3795,11 +3828,16 @@ function bindEvents() {
       if (!SYNC_KEY) return;
       const oldUrl = `${window.location.origin}${window.location.pathname}?key=${encodeURIComponent(SYNC_KEY)}`;
       try {
+        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+          throw new Error('Clipboard API unavailable');
+        }
         await navigator.clipboard.writeText(oldUrl);
         showCopyConfirmPill('Listen-Link kopiert');
       } catch (_) {
         $syncKeyInput.value = oldUrl;
+        if (typeof $syncKeyInput.focus === 'function') $syncKeyInput.focus();
         $syncKeyInput.select();
+        showAutoAddToast('Kopieren nicht möglich – Link ist markiert, bitte manuell kopieren.', 'error');
       }
     });
   }
@@ -4455,12 +4493,17 @@ const GERMAN_MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
 
 async function fetchMagazine() {
   if (!SYNC_ENABLED) return;
+  const reqKey = SYNC_KEY;
+  const reqEpoch = syncSwitchEpoch;
   try {
-    const res = await fetchT(MAGAZINE_URL, { headers: { 'X-API-Key': SYNC_KEY }, cache: 'no-store' });
+    const res = await fetchT(MAGAZINE_URL, { headers: { 'X-API-Key': reqKey }, cache: 'no-store' });
+    if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return;
     if (!res.ok) return;
     const data = await res.json();
+    if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return;
     magazine = data.magazine || null;
   } catch (err) {
+    if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return;
     console.error('Magazine fetch error:', err);
   }
 }
@@ -5690,12 +5733,15 @@ function vorgemerktBadgeText(item) {
 // Pruefung aelter als 12 h ist — vorgemerkte zuerst, in Bloecken zu 40 an den
 // Worker. Ersetzt den frueheren 24-h-Check nur fuer vorgemerkte Titel.
 async function resolveVorgemerkt() {
+  const reqKey = SYNC_KEY;
+  const reqEpoch = syncSwitchEpoch;
   const now = Date.now();
   const due = items
     .filter(i => !i.watched && (!i.providers?.checkedAt || now - i.providers.checkedAt > AVAILABILITY_STALE_MS))
     .sort((a, b) => (a.serviceId == null ? 0 : 1) - (b.serviceId == null ? 0 : 1));
   if (due.length === 0) return;
   const results = await fetchAvailability(due.map(i => ({ type: i.type, id: i.tmdbId, title: i.title })));
+  if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return;
   if (results.size === 0) return;
   let promoted = 0;
   let touched = false;
