@@ -27,7 +27,8 @@
 // v26 (iOS-PWA Forensik-Fix): <dialog>-Transform-Reset, Action-Row Spezifitaet, Safe-Top-Schutz & Scroll-Reset
 // v27 (Filter-Layout & Dock-Clearance): Bottom-Padding auf .list-workspace, sekundaere Schienen bei Filter aus
 // v28 (Design-Runde WL-1..WL-7): Listen-Wechsel-Schutz mit Undo, einheitliches Deutsch, Suche-vs-Filter-Leerzustand, Zurueck-Link & Fokus, Einzahl, Sky-Hinweis ohne Mac-Kuerzel, 16px/48px & 320px Header
-const CACHE_VERSION = 'v28';
+// v29 (Session I Stitch Audit): Worker request-lokales Budget, Shared-Link-Isolation, ES2018/Legacy-WebView-Schutz, Daylight-Kontrast, Focus/Label-in-Name/ARIA, llms.txt
+const CACHE_VERSION = 'v29';
 const SHELL_CACHE = `watchlist-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `watchlist-runtime-${CACHE_VERSION}`;
 const MAX_RUNTIME_ENTRIES = 180;
@@ -42,9 +43,9 @@ async function trimCache(cache, maxEntries = MAX_RUNTIME_ENTRIES) {
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
-  './style.css?v=28',
-  './sync-merge.js?v=28',
-  './app.js?v=28',
+  './style.css?v=29',
+  './sync-merge.js?v=29',
+  './app.js?v=29',
   './manifest.json',
   './favicon-16.png',
   './favicon-32.png',

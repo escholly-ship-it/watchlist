@@ -2,6 +2,18 @@
    WATCHLIST — App Logic (v2: auto-providers)
    ============================================ */
 
+// Legacy WebView (< Chromium 86): Polyfill fuer Element.prototype.replaceChildren
+if (typeof Element !== 'undefined' && Element.prototype && !Element.prototype.replaceChildren) {
+  Element.prototype.replaceChildren = function () {
+    while (this.firstChild) this.removeChild(this.firstChild);
+    for (var i = 0; i < arguments.length; i++) {
+      var node = arguments[i];
+      if (node == null) continue;
+      this.appendChild(typeof node === 'object' ? node : document.createTextNode(String(node)));
+    }
+  };
+}
+
 // ---- Configuration ----
 // WL-27: TMDB nur noch ueber den Worker — kein Schluessel im Browser.
 const WORKER_BASE = 'https://watchlist-sync.escholly.workers.dev';
@@ -41,33 +53,44 @@ async function fetchT(url, opts = {}, ms = FETCH_TIMEOUT_MS) {
 }
 let syncStatus = 'idle'; // idle | syncing | synced | error
 
-// Read sync key from URL: ?key=KEY (query param) or #sync=KEY (legacy hash)
-// Query params survive iOS homescreen bookmarks; hash fragments don't.
-function getSyncKey() {
-  // 1. Check query parameter (?key=KEY) — primary method
-  const params = new URLSearchParams(window.location.search);
-  const qKey = params.get('key');
-  if (qKey) return qKey;
-
-  // 2. Check hash fragment (#sync=KEY) — legacy/backward compat
-  const hash = window.location.hash;
-  const match = hash.match(/sync=([^&]+)/);
-  if (match) return match[1];
-
-  // 3. Fallback to localStorage
-  return lsGet('watchlist_sync_key');
-}
 // WL-41: localStorage kann werfen (Safari privat, Speicher voll) — Schreiben
 // darf das Speichern/Senden nie abbrechen, Lesen faellt auf null zurueck.
 function lsSet(key, value) { try { localStorage.setItem(key, value); } catch (_) {} }
 function lsGet(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
 function lsRemove(key) { try { localStorage.removeItem(key); } catch (_) {} }
 
+function readUrlSyncKey() {
+  const params = new URLSearchParams(window.location.search);
+  const qKey = params.get('key');
+  if (qKey && qKey.trim()) return qKey.trim();
+  const hash = window.location.hash || '';
+  const match = hash.match(/sync=([^&]+)/);
+  if (match && match[1]) {
+    try { return decodeURIComponent(match[1]).trim(); } catch (_) { return match[1].trim(); }
+  }
+  return null;
+}
+
+// Read sync key without clobbering an existing stored list when a shared link
+// carries a different key (prevents cross-watchlist merges & silent hijacking).
+function getSyncKey() {
+  const urlKey = readUrlSyncKey();
+  const storedKey = lsGet('watchlist_sync_key');
+  if (urlKey && storedKey && urlKey !== storedKey) return storedKey;
+  return urlKey || storedKey;
+}
+
+const BOOT_URL_SYNC_KEY = readUrlSyncKey();
+const BOOT_STORED_SYNC_KEY = lsGet('watchlist_sync_key');
+let pendingSharedSyncKey = (BOOT_URL_SYNC_KEY && BOOT_STORED_SYNC_KEY && BOOT_URL_SYNC_KEY !== BOOT_STORED_SYNC_KEY)
+  ? BOOT_URL_SYNC_KEY
+  : null;
+
 let SYNC_KEY = getSyncKey();
 let SYNC_ENABLED = !!SYNC_KEY;
 
-// Persist key to localStorage as backup
-if (SYNC_KEY) {
+// Persist key to localStorage only when no conflicting stored list is protected.
+if (SYNC_KEY && !pendingSharedSyncKey) {
   lsSet('watchlist_sync_key', SYNC_KEY);
 }
 
@@ -246,7 +269,7 @@ function badgeTextColor(hex){
   if(f.length<6) return '#fff';
   const lin=v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);};
   const L=0.2126*lin(parseInt(f.substr(0,2),16))+0.7152*lin(parseInt(f.substr(2,2),16))+0.0722*lin(parseInt(f.substr(4,2),16));
-  return L>0.18?'#0b1326':'#fff';
+  return L>0.18?'#090a0d':'#fff';
 }
 
 // ---- State ----
@@ -422,6 +445,7 @@ const $btnSave = document.getElementById('btnSave');
 // ---- A11y: Overlay-Fokus-Management (Focus-Trap + inert + Fokus-Restore) ----
 let lastFocused = null;
 const _trapHandlers = new WeakMap(); // overlayEl -> keydown handler (for clean removal)
+const _overlayFocusMap = new WeakMap(); // overlayEl -> opener element
 
 function resetOverlayScroll(overlayEl) {
   if (!overlayEl) return;
@@ -434,7 +458,9 @@ function resetOverlayScroll(overlayEl) {
 
 // Overlay oeffnen: Hintergrund inert, Trap-Listener registrieren, Fokus setzen.
 function openOverlay(overlayEl, focusTarget){
-  lastFocused = document.activeElement;
+  const opener = document.activeElement;
+  lastFocused = opener;
+  if (overlayEl) _overlayFocusMap.set(overlayEl, opener);
   setBackgroundInert(true);
   const handler = (e) => trapTab(e, overlayEl);
   _trapHandlers.set(overlayEl, handler);
@@ -449,7 +475,9 @@ function closeOverlay(overlayEl, restoreFocus = true){
   setBackgroundInert(false);
   const handler = _trapHandlers.get(overlayEl);
   if(handler){ overlayEl.removeEventListener('keydown', handler); _trapHandlers.delete(overlayEl); }
-  if(restoreFocus && lastFocused && typeof lastFocused.focus === 'function'){ lastFocused.focus(); }
+  const opener = (overlayEl && _overlayFocusMap.get(overlayEl)) || lastFocused;
+  if (overlayEl) _overlayFocusMap.delete(overlayEl);
+  if(restoreFocus && opener && typeof opener.focus === 'function'){ opener.focus(); }
   lastFocused = null;
 }
 
@@ -485,17 +513,21 @@ async function init() {
   // WL-41: Magazin & Live-TV parallel zu Pull und Neupruefung holen (unabhaengig von der Liste)
   const magazineReady = fetchMagazine();
   const liveTvReady = fetchLiveTv();
+  // Fremden Listen-Link (?key=/#sync=) und ?add= sofort abfragen, nicht erst nach Netzwerk-Pull
+  if (pendingSharedSyncKey) {
+    promptSharedKeySwitch(pendingSharedSyncKey);
+  }
+  const autoAdd = getAutoAddParams();
+  if (autoAdd.tmdbId && autoAdd.mediaType) {
+    promptAutoAddConfirm(autoAdd.tmdbId, autoAdd.mediaType);
+  }
   // Sync from server (non-blocking)
   const pulled = await pullFromServer();
   if (typeof updateViewCounts === 'function') updateViewCounts();
   // WL-28: Neupruefung nur nach erfolgreichem Pull — sonst wuerde der Push der
   // Neupruefung den Server-Stand mit der alten lokalen Liste ueberschreiben.
   if (pulled) await resolveVorgemerkt();
-  // Check for auto-add URL parameter (?add=tmdbId&type=movie)
-  const autoAdd = getAutoAddParams();
-  if (autoAdd.tmdbId && autoAdd.mediaType) {
-    await handleAutoAdd(autoAdd.tmdbId, autoAdd.mediaType);
-  } else {
+  if (!(autoAdd.tmdbId && autoAdd.mediaType)) {
     const shareParams = getShareParams();
     if (shareParams) {
       await handleSharedItemParam(shareParams);
@@ -742,7 +774,7 @@ async function handleAutoAdd(tmdbId, mediaType) {
     addItem();
 
     const svc = SERVICES.find(s => s.id === serviceId);
-    showAutoAddToast(`✓ „${getTitle(result)}" hinzugefügt (${svc?.name || serviceId})`, 'success');
+    showAutoAddToast(`✓ „${getTitle(result)}" hinzugefügt (${(svc && svc.name) || serviceId})`, 'success');
   } catch (err) {
     console.error('Auto-add error:', err);
     showAutoAddToast('Fehler beim Hinzufügen', 'error');
@@ -860,6 +892,116 @@ function showUndoBar(message, onUndo, options = {}) {
   undoBarTimer = setTimeout(hideUndoBar, ms);
 }
 
+function cleanUrlSyncKeyParams() {
+  if (typeof window === 'undefined' || !window.history || !window.location) return;
+  const params = new URLSearchParams(window.location.search);
+  params.delete('key');
+  const hash = (window.location.hash || '').replace(/(^#|&)sync=[^&]+/g, '');
+  const cleanHash = hash === '#' ? '' : hash;
+  const nextQuery = params.toString();
+  const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${cleanHash}`;
+  window.history.replaceState({}, '', nextUrl);
+}
+
+function getOrCreateSharedLinkBanner() {
+  let banner = document.getElementById('sharedLinkBanner');
+  if (banner) return banner;
+  banner = document.createElement('div');
+  banner.id = 'sharedLinkBanner';
+  banner.className = 'shared-link-banner hidden';
+  banner.setAttribute('role', 'alertdialog');
+  banner.setAttribute('aria-live', 'assertive');
+  const header = document.querySelector && document.querySelector('.header');
+  if (header && header.parentNode && typeof header.parentNode.insertBefore === 'function') {
+    header.parentNode.insertBefore(banner, header.nextSibling);
+  } else if (document.body && typeof document.body.appendChild === 'function') {
+    document.body.appendChild(banner);
+  }
+  return banner;
+}
+
+function hideSharedLinkBanner() {
+  const banner = document.getElementById('sharedLinkBanner');
+  if (banner) banner.classList.add('hidden');
+}
+
+function promptSharedKeySwitch(newKey) {
+  cleanUrlSyncKeyParams();
+  if (!newKey || newKey.length < 32) {
+    pendingSharedSyncKey = null;
+    showAutoAddToast('Der geteilte Listen-Link ist ungültig.', 'error');
+    return;
+  }
+  const banner = getOrCreateSharedLinkBanner();
+  while (banner.firstChild) banner.removeChild(banner.firstChild);
+  banner.classList.remove('hidden');
+
+  const msg = document.createElement('p');
+  msg.className = 'shared-link-text';
+  msg.textContent = 'Ein Link zu einer anderen Watchlist wurde geöffnet. Deine aktuelle Liste bleibt getrennt und wird nicht gemischt.';
+
+  const actions = document.createElement('div');
+  actions.className = 'shared-link-actions';
+
+  const keepBtn = document.createElement('button');
+  keepBtn.type = 'button';
+  keepBtn.className = 'shared-link-btn shared-link-keep';
+  keepBtn.textContent = 'Meine Liste behalten';
+  keepBtn.addEventListener('click', () => {
+    pendingSharedSyncKey = null;
+    hideSharedLinkBanner();
+  });
+
+  const openBtn = document.createElement('button');
+  openBtn.type = 'button';
+  openBtn.className = 'shared-link-btn shared-link-open';
+  openBtn.textContent = 'Andere Liste öffnen';
+  openBtn.addEventListener('click', () => {
+    const keyToOpen = pendingSharedSyncKey;
+    pendingSharedSyncKey = null;
+    hideSharedLinkBanner();
+    if (keyToOpen) applySyncKey(keyToOpen);
+  });
+
+  actions.append(keepBtn, openBtn);
+  banner.append(msg, actions);
+  if (typeof keepBtn.focus === 'function') keepBtn.focus();
+}
+
+function promptAutoAddConfirm(tmdbId, mediaType) {
+  cleanAutoAddParams();
+  if (!SYNC_ENABLED || !tmdbId || (mediaType !== 'movie' && mediaType !== 'tv')) return;
+  const banner = getOrCreateSharedLinkBanner();
+  while (banner.firstChild) banner.removeChild(banner.firstChild);
+  banner.classList.remove('hidden');
+
+  const msg = document.createElement('p');
+  msg.className = 'shared-link-text';
+  msg.textContent = `${mediaType === 'tv' ? 'Serie' : 'Film'} aus diesem Link (TMDB ${tmdbId}) zur Watchlist hinzufügen?`;
+
+  const actions = document.createElement('div');
+  actions.className = 'shared-link-actions';
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'shared-link-btn shared-link-keep';
+  cancelBtn.textContent = 'Abbrechen';
+  cancelBtn.addEventListener('click', hideSharedLinkBanner);
+
+  const addBtn = document.createElement('button');
+  addBtn.type = 'button';
+  addBtn.className = 'shared-link-btn shared-link-open';
+  addBtn.textContent = 'Hinzufügen';
+  addBtn.addEventListener('click', () => {
+    hideSharedLinkBanner();
+    handleAutoAdd(tmdbId, mediaType);
+  });
+
+  actions.append(cancelBtn, addBtn);
+  banner.append(msg, actions);
+  if (typeof cancelBtn.focus === 'function') cancelBtn.focus();
+}
+
 function cleanAutoAddParams() {
   const params = new URLSearchParams(window.location.search);
   params.delete('add');
@@ -972,7 +1114,7 @@ async function handleSharedItemParam(shareParams) {
 
   const cachedMag = magazineItems().find((it) => Number(it.tmdb_id) === tmdbId && it.type === mediaType) || null;
   let detail = null;
-  let resolvedProviders = { flat: Array.isArray(cachedMag?.providers_app) ? cachedMag.providers_app : [] };
+  let resolvedProviders = { flat: cachedMag && Array.isArray(cachedMag.providers_app) ? cachedMag.providers_app : [] };
   if (SYNC_ENABLED && !cachedMag) {
     try {
       const detailRes = await fetchT(
@@ -980,22 +1122,22 @@ async function handleSharedItemParam(shareParams) {
         { headers: { 'X-API-Key': SYNC_KEY } },
       );
       if (detailRes.ok) detail = await detailRes.json();
-      const prov = await fetchProviders(tmdbId, mediaType, detail?.title || detail?.name || shareTitle || '');
+      const prov = await fetchProviders(tmdbId, mediaType, (detail && (detail.title || detail.name)) || shareTitle || '');
       if (prov) resolvedProviders = prov;
     } catch { /* Graceful fallback below */ }
   }
 
-  const vids = detail?.videos?.results;
-  let autoYt = ytKey || cachedMag?.trailer_key || null;
+  const vids = detail && detail.videos && detail.videos.results;
+  let autoYt = ytKey || (cachedMag && cachedMag.trailer_key) || null;
   if (!autoYt && Array.isArray(vids)) {
     const picked = vids.find((v) => v.site === 'YouTube' && /trailer|teaser/i.test(v.type || ''))
       || vids.find((v) => v.site === 'YouTube');
-    if (picked?.key) autoYt = picked.key;
+    if (picked && picked.key) autoYt = picked.key;
   }
 
-  const resolvedTitle = detail?.title || detail?.name || cachedMag?.title || shareTitle || 'Empfohlener Titel';
-  const year = (detail?.release_date || detail?.first_air_date || cachedMag?.year || '').slice(0, 4);
-  const key = cachedMag?.key || `${mediaType}_${tmdbId}`;
+  const resolvedTitle = (detail && (detail.title || detail.name)) || (cachedMag && cachedMag.title) || shareTitle || 'Empfohlener Titel';
+  const year = ((detail && (detail.release_date || detail.first_air_date)) || (cachedMag && cachedMag.year) || '').slice(0, 4);
+  const key = (cachedMag && cachedMag.key) || `${mediaType}_${tmdbId}`;
   sharedPreviewEntry = {
     ...(cachedMag || {}),
     key,
@@ -1003,16 +1145,16 @@ async function handleSharedItemParam(shareParams) {
     type: mediaType,
     title: resolvedTitle,
     year,
-    overview: detail?.overview || cachedMag?.overview || '',
-    poster_path: detail?.poster_path || cachedMag?.poster_path || null,
-    backdrop_path: detail?.backdrop_path || cachedMag?.backdrop_path || null,
-    rating: detail?.vote_average ? Math.round(detail.vote_average * 10) / 10 : (cachedMag?.rating || null),
-    runtime: detail?.runtime || (Array.isArray(detail?.episode_run_time) ? detail.episode_run_time[0] : null) || cachedMag?.runtime || null,
-    genres: Array.isArray(detail?.genres) ? detail.genres.map((g) => g.name).filter(Boolean) : (cachedMag?.genres || []),
+    overview: (detail && detail.overview) || (cachedMag && cachedMag.overview) || '',
+    poster_path: (detail && detail.poster_path) || (cachedMag && cachedMag.poster_path) || null,
+    backdrop_path: (detail && detail.backdrop_path) || (cachedMag && cachedMag.backdrop_path) || null,
+    rating: (detail && detail.vote_average) ? Math.round(detail.vote_average * 10) / 10 : ((cachedMag && cachedMag.rating) || null),
+    runtime: (detail && detail.runtime) || (detail && Array.isArray(detail.episode_run_time) ? detail.episode_run_time[0] : null) || (cachedMag && cachedMag.runtime) || null,
+    genres: (detail && Array.isArray(detail.genres)) ? detail.genres.map((g) => g.name).filter(Boolean) : ((cachedMag && cachedMag.genres) || []),
     providers_app: Array.isArray(resolvedProviders.flat) ? resolvedProviders.flat : [],
     trailer_key: autoYt || null,
-    tagline: detail?.tagline || cachedMag?.tagline || '',
-    reason: sendMode ? 'Vom Philips TV zum Weiterleiten geöffnet' : (cachedMag?.reason || 'Über Link geteilte Watchlist-Empfehlung'),
+    tagline: (detail && detail.tagline) || (cachedMag && cachedMag.tagline) || '',
+    reason: sendMode ? 'Vom Philips TV zum Weiterleiten geöffnet' : ((cachedMag && cachedMag.reason) || 'Über Link geteilte Watchlist-Empfehlung'),
     _fromShareSend: !!sendMode,
     _section: 'shared',
   };
@@ -1029,7 +1171,7 @@ function loadItemsLocal() {
     items.forEach(item => {
       if (item.serviceId === 'joyne') item.serviceId = 'joyn';
       if (item.providers) {
-        item.providers.flat = item.providers.flat?.map(id => id === 'joyne' ? 'joyn' : id) || [];
+        item.providers.flat = Array.isArray(item.providers.flat) ? item.providers.flat.map(id => id === 'joyne' ? 'joyn' : id) : [];
       }
     });
   } catch {
@@ -1244,7 +1386,7 @@ function addToShortlist(itemId) {
   const current = getShortlistItems();
   if (current.length >= SHORTLIST_MAX) return false;
   const item = items.find(i => i.id === itemId);
-  if (!item || item.shortlist != null) return false;
+  if (!item || item.watched || item.shortlist != null) return false;
   item.shortlist = current.length;
   item.updatedAt = Date.now();
   saveItems();
@@ -1270,9 +1412,16 @@ function restoreShortlistSlot(item, slot) {
   if (slot == null || item.watched) return;
   const free = getShortlistItems().filter(i => i !== item);
   if (free.length >= SHORTLIST_MAX) return;
+  const bumpNow = Date.now();
   item.shortlist = Math.min(slot, free.length);
+  item.updatedAt = Math.max(bumpNow, (Number(item.updatedAt) || 0) + 1);
   free.splice(item.shortlist, 0, item);
-  free.forEach((it, idx) => { if (it.shortlist !== idx) { it.shortlist = idx; it.updatedAt = Date.now(); } });
+  free.forEach((it, idx) => {
+    if (it.shortlist !== idx) {
+      it.shortlist = idx;
+      it.updatedAt = Math.max(bumpNow, (Number(it.updatedAt) || 0) + 1);
+    }
+  });
 }
 
 function undoRemove(snapshot, index) {
@@ -1368,7 +1517,17 @@ function renderShortlist() {
     // Remove button
     card.querySelector('.shortlist-remove').addEventListener('click', (e) => {
       e.stopPropagation();
+      const prevSlot = item.shortlist;
       removeFromShortlist(item.id);
+      renderWatchlist();
+      if (inspectedItemId === item.id) openDetail(item);
+      showUndoBar(`„${item.title}" von Shortlist entfernt`, () => {
+        restoreShortlistSlot(item, prevSlot);
+        saveItems();
+        renderShortlist();
+        renderWatchlist();
+        if (inspectedItemId === item.id) openDetail(item);
+      });
     });
 
     // Open detail on click
@@ -1466,7 +1625,8 @@ function bindShortlistDragDrop() {
 
       // Highlight target card
       cards.forEach(c => c.classList.remove('drag-over'));
-      const target = document.elementFromPoint(touch.clientX, touch.clientY)?.closest('.shortlist-card');
+      const hitEl = document.elementFromPoint(touch.clientX, touch.clientY);
+      const target = hitEl && typeof hitEl.closest === 'function' ? hitEl.closest('.shortlist-card') : null;
       if (target && target !== card) {
         target.classList.add('drag-over');
       }
@@ -1477,7 +1637,8 @@ function bindShortlistDragDrop() {
       if (!isDragging) { dragIdx = null; return; }
 
       const touch = e.changedTouches[0];
-      const target = document.elementFromPoint(touch.clientX, touch.clientY)?.closest('.shortlist-card');
+      const hitEl = document.elementFromPoint(touch.clientX, touch.clientY);
+      const target = hitEl && typeof hitEl.closest === 'function' ? hitEl.closest('.shortlist-card') : null;
 
       if (dragGhost) { dragGhost.remove(); dragGhost = null; }
       card.classList.remove('dragging');
@@ -1838,7 +1999,7 @@ function matchesRuntimeFacet(item, runtimeKey) {
   if (runtimeKey === 'short') return rt > 0 && rt < 90;
   if (runtimeKey === 'medium') return rt >= 90 && rt <= 130;
   if (runtimeKey === 'long') return rt > 130;
-  if (runtimeKey === 'episode') return item.type === 'tv' && (rt <= 0 || rt <= 40);
+  if (runtimeKey === 'episode') return item.type === 'tv' && rt > 0 && rt <= 40;
   return true;
 }
 
@@ -1963,8 +2124,14 @@ function updateFilterSheetUi() {
     });
   }
 
-  const hasAnyFilter = Object.values(facetCounts).some((n) => n > 0) || activeListOccasion !== 'all';
+  const totalActiveCount = Object.values(facetCounts).reduce((a, b) => a + b, 0) + (activeListOccasion !== 'all' ? 1 : 0);
+  const hasAnyFilter = totalActiveCount > 0 || Boolean(quickSearchQuery.trim());
   if ($filterResetBtn) $filterResetBtn.classList.toggle('hidden', !hasAnyFilter);
+  if ($btnFilterMob) {
+    $btnFilterMob.textContent = totalActiveCount > 0 ? `Filter (${totalActiveCount})` : 'Filter';
+    $btnFilterMob.setAttribute('aria-label', totalActiveCount > 0 ? `Filter öffnen (${totalActiveCount} aktiv)` : 'Filter öffnen');
+    $btnFilterMob.classList.toggle('is-filtered', totalActiveCount > 0);
+  }
 
   if ($filterApplyBtn) {
     const count = getFilteredWatchlistItems().length;
@@ -1980,6 +2147,10 @@ function resetAllFilters() {
   activeGenre = 'all';
   activeRuntime = 'all';
   activeMood = 'all';
+  quickSearchQuery = '';
+  if ($quickSearchInput) $quickSearchInput.value = '';
+  if ($quickSearchClear) $quickSearchClear.classList.add('hidden');
+  if ($quickSearchKbd) $quickSearchKbd.classList.remove('hidden');
   renderWatchlist();
 }
 
@@ -2069,7 +2240,7 @@ function renderWatchlist() {
       const typePrefix = typeLabel ? `${typeLabel} ` : '';
       let scope;
       if (activeService === '__vorgemerkt__') scope = `${typePrefix}vorgemerkt`;
-      else if (activeService) scope = `${typePrefix}bei ${SERVICES.find(s => s.id === activeService)?.name || 'Dienst'}`;
+      else if (activeService) { const _svc = SERVICES.find(s => s.id === activeService); scope = `${typePrefix}bei ${(_svc && _svc.name) || 'Dienst'}`; }
       else scope = typeLabel || 'Titel';
       badge.textContent = `${open.length} offen · ${count} ${scope}`;
       $watchlist.appendChild(badge);
@@ -2118,7 +2289,7 @@ function matchesQuickSearch(item, queryLower) {
   if ((item.overview || '').toLowerCase().includes(queryLower)) return true;
   const svc = SERVICES.find(s => s.id === item.serviceId);
   if (svc && svc.name.toLowerCase().includes(queryLower)) return true;
-  const flatIds = Array.isArray(item.providers?.flat) ? item.providers.flat : [];
+  const flatIds = item.providers && Array.isArray(item.providers.flat) ? item.providers.flat : [];
   return flatIds.some(id => {
     const s = SERVICES.find(x => x.id === id);
     return s ? s.name.toLowerCase().includes(queryLower) : false;
@@ -2132,6 +2303,9 @@ function getTonightCandidates() {
     const aShort = isOnShortlist(a.id) ? 1 : 0;
     const bShort = isOnShortlist(b.id) ? 1 : 0;
     if (bShort !== aShort) return bShort - aShort;
+    if (aShort && bShort && a.shortlist !== b.shortlist) {
+      return Number(a.shortlist) - Number(b.shortlist);
+    }
     const aAvail = a.serviceId ? 1 : 0;
     const bAvail = b.serviceId ? 1 : 0;
     if (bAvail !== aAvail) return bAvail - aAvail;
@@ -2181,7 +2355,7 @@ function renderActiveFilterChips() {
   if (activeService) {
     const svcName = activeService === '__vorgemerkt__'
       ? 'Vorgemerkt'
-      : (SERVICES.find((s) => s.id === activeService)?.name || activeService);
+      : (((SERVICES.find((s) => s.id === activeService)) || {}).name || activeService);
     chips.push({ label: svcName, clear: () => { activeService = null; } });
   }
   if (activeListOccasion === 'shortlist') {
@@ -2192,7 +2366,7 @@ function renderActiveFilterChips() {
     chips.push({ label: 'Top ★', clear: () => { activeListOccasion = 'all'; } });
   }
   if (activeGenre !== 'all') {
-    chips.push({ label: (typeof GENRE_FACET_META !== 'undefined' && GENRE_FACET_META[activeGenre]?.label) || activeGenre, clear: () => { activeGenre = 'all'; } });
+    chips.push({ label: (typeof GENRE_FACET_META !== 'undefined' && GENRE_FACET_META[activeGenre] && GENRE_FACET_META[activeGenre].label) || activeGenre, clear: () => { activeGenre = 'all'; } });
   }
   if (activeRuntime !== 'all') {
     chips.push({ label: (typeof RUNTIME_FACET_LABELS !== 'undefined' && RUNTIME_FACET_LABELS[activeRuntime]) || activeRuntime, clear: () => { activeRuntime = 'all'; } });
@@ -2251,7 +2425,7 @@ function renderTonightFocus() {
       <span class="tonight-focus-meta-line">${esc(durationBadge)} · ${esc(svcName)}</span>
     </div>
     <div class="tonight-focus-actions">
-      <button type="button" class="tonight-open-btn" id="tonightOpenBtn" aria-label="Abend-Tipp öffnen">▶ Öffnen</button>
+      <button type="button" class="tonight-open-btn" id="tonightOpenBtn" aria-label="Öffnen: Abend-Tipp ${escAttr(pick.title)}">▶ Öffnen</button>
       <button type="button" class="tonight-next-btn" id="tonightNextBtn" aria-label="Nächster Tipp"${candidates.length <= 1 ? ' disabled' : ''}>↻</button>
     </div>
   `;
@@ -2307,7 +2481,7 @@ function renderWeekStrip() {
   const addTile = document.createElement('button');
   addTile.type = 'button';
   addTile.className = 'week-card week-card-add';
-  addTile.setAttribute('aria-label', 'Neuen Titel hinzufügen');
+  addTile.setAttribute('aria-label', 'Hinzufügen: neuen Titel');
   addTile.innerHTML = `
     <span class="week-card-add-plus" aria-hidden="true">+</span>
     <span class="week-card-title">Hinzufügen</span>
@@ -2348,8 +2522,8 @@ function updateFilterPill() {
   const typeLabel = activeFilter === 'movie' ? 'Filme' : activeFilter === 'tv' ? 'Serien' : 'Alle';
   let svcLabel = null;
   if (activeService === '__vorgemerkt__') svcLabel = 'Vorgemerkt';
-  else if (activeService) svcLabel = SERVICES.find(s => s.id === activeService)?.name || null;
-  const genreLabel = activeGenre !== 'all' ? (GENRE_FACET_META[activeGenre]?.label || null) : null;
+  else if (activeService) { const _s = SERVICES.find(s => s.id === activeService); svcLabel = (_s && _s.name) || null; }
+  const genreLabel = activeGenre !== 'all' ? ((GENRE_FACET_META[activeGenre] && GENRE_FACET_META[activeGenre].label) || null) : null;
   const runtimeLabel = activeRuntime !== 'all' ? (RUNTIME_FACET_LABELS[activeRuntime] || null) : null;
   const moodLabel = activeMood !== 'all' ? (MOOD_FACET_LABELS[activeMood] || null) : null;
   const sortLabel = activeSort === 'rating' ? 'Bewertung' : activeSort === 'alpha' ? 'A–Z' : 'Neu';
@@ -2403,7 +2577,7 @@ function resolveMiniActiveCandidate() {
           title: liveItem.title,
           year: liveItem.year || saved.year,
           poster: liveItem.poster || saved.poster,
-          serviceId: liveItem.serviceId ?? saved.serviceId,
+          serviceId: liveItem.serviceId != null ? liveItem.serviceId : saved.serviceId,
           mode: pinnedService(liveItem) ? 'pinned' : saved.mode,
           _item: liveItem,
         };
@@ -2454,6 +2628,9 @@ function renderMiniActiveBar() {
       : (candidate.mode === 'pinned' ? 'Angeheftet' : 'Weiter schauen');
   }
   if ($miniActiveTitle) $miniActiveTitle.textContent = candidate.title;
+  if ($miniActiveOpenBtn && typeof $miniActiveOpenBtn.setAttribute === 'function') {
+    $miniActiveOpenBtn.setAttribute('aria-label', `${candidate.title} öffnen`);
+  }
   if ($miniActiveMeta) {
     $miniActiveMeta.textContent = [
       svc ? svc.name : null,
@@ -2697,11 +2874,11 @@ function renderSearchResults(results) {
 
 // ---- Render: Service Grid with Availability ----
 function renderServiceGrid(available) {
-  const flatSet = new Set(available?.flat || []);
+  const flatSet = new Set((available && available.flat) || []);
   const allAvailable = new Set([
-    ...(available?.flat || []),
-    ...(available?.rent || []),
-    ...(available?.buy || []),
+    ...((available && available.flat) || []),
+    ...((available && available.rent) || []),
+    ...((available && available.buy) || []),
   ]);
 
   $serviceGrid.innerHTML = SERVICES.map(svc => {
@@ -2710,16 +2887,21 @@ function renderServiceGrid(available) {
     const classes = ['service-btn'];
     if (isFlat) classes.push('available');
     else if (!isAvail && allAvailable.size > 0) classes.push('unavailable');
+    const availCue = isFlat ? ' <span class="visually-hidden">(verfügbar)</span>' : '';
 
-    return `<button class="${classes.join(' ')}" data-service="${svc.id}" style="--svc-color:${svc.color}">
-      ${svcInlineLogoHtml(svc)}<span>${esc(svc.name)}</span>
+    return `<button type="button" class="${classes.join(' ')}" data-service="${svc.id}" aria-pressed="false" style="--svc-color:${svc.color}">
+      ${svcInlineLogoHtml(svc)}<span>${esc(svc.name)}${availCue}</span>
     </button>`;
   }).join('');
 
   $serviceGrid.querySelectorAll('.service-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      $serviceGrid.querySelectorAll('.service-btn').forEach(b => b.classList.remove('selected'));
+      $serviceGrid.querySelectorAll('.service-btn').forEach(b => {
+        b.classList.remove('selected');
+        b.setAttribute('aria-pressed', 'false');
+      });
       btn.classList.add('selected');
+      btn.setAttribute('aria-pressed', 'true');
       selectedService = btn.dataset.service;
       $btnSave.disabled = false;
     });
@@ -2731,6 +2913,7 @@ function renderServiceGrid(available) {
     const autoBtn = $serviceGrid.querySelector(`[data-service="${autoId}"]`);
     if (autoBtn) {
       autoBtn.classList.add('selected');
+      autoBtn.setAttribute('aria-pressed', 'true');
       selectedService = autoId;
       $btnSave.disabled = false;
     }
@@ -2816,7 +2999,7 @@ async function runAvailabilityCheck(result) {
 
   if (infoEl) {
     if (providers.flat.length > 0) {
-      const names = providers.flat.map(id => SERVICES.find(s => s.id === id)?.name).filter(Boolean);
+      const names = providers.flat.map(id => { const _s = SERVICES.find(s => s.id === id); return _s && _s.name; }).filter(Boolean);
       infoEl.className = 'availability-info';
       infoEl.innerHTML = `✓ Ohne Zusatzkosten bei: ${esc(names.join(', '))}`;
     } else if ((providers.rentOnly || []).length > 0) {
@@ -2833,7 +3016,7 @@ async function runAvailabilityCheck(result) {
   renderServiceGrid(providers);
   if (keep && !providers.flat.length) {
     const btn = $serviceGrid.querySelector(`[data-service="${keep}"]`);
-    if (btn) { btn.classList.add('selected'); selectedService = keep; $btnSave.disabled = false; }
+    if (btn) { btn.classList.add('selected'); btn.setAttribute('aria-pressed', 'true'); selectedService = keep; $btnSave.disabled = false; }
   }
 }
 
@@ -3121,8 +3304,8 @@ function detailHeadHtml(item, svc) {
 // WL-30: Hinweis, warum der Dienst bleibt — je nach dem, was JustWatch fuer DE kennt.
 function pinNoteText(item) {
   const id = pinnedService(item);
-  const name = SERVICES.find(s => s.id === id)?.name || id;
-  const flat = item.providers?.flat || [];
+  const _pinSvc = SERVICES.find(s => s.id === id); const name = (_pinSvc && _pinSvc.name) || id;
+  const flat = (item.providers && item.providers.flat) || [];
   if (flat.includes(id)) return `Von dir gesetzt: ${name}. JustWatch führt den Titel dort ebenfalls.`;
   if (flat.length === 0) return `Von dir gesetzt: ${name}. JustWatch kennt für Deutschland kein Streaming-Angebot bei deinen Diensten, die automatische Prüfung ändert den Dienst deshalb nicht.`;
   return `Von dir gesetzt: ${name}. JustWatch führt den Titel für Deutschland bei einem anderen deiner Dienste, die automatische Prüfung ändert deinen Dienst trotzdem nicht.`;
@@ -3147,8 +3330,8 @@ function detailProvidersHtml(item) {
     const provColor = isCurrent ? `;color:${badgeTextColor(s.color)}` : ';opacity:0.7';
     return `<div class="detail-provider-badge${isCurrent ? ' is-current' : ''}" style="background:${s.color}${provColor}">${esc(s.name)}</div>`;
   };
-  const freeIds = providers.flat.filter(id => SERVICES.find(x => x.id === id)?.free);
-  const aboIds = providers.flat.filter(id => !SERVICES.find(x => x.id === id)?.free);
+  const freeIds = providers.flat.filter(id => { const _x = SERVICES.find(x => x.id === id); return _x && _x.free; });
+  const aboIds = providers.flat.filter(id => { const _x = SERVICES.find(x => x.id === id); return !(_x && _x.free); });
   if (freeIds.length > 0) {
     providerHtml += `<div class="detail-provider-type">Kostenlos in der Mediathek:</div><div class="detail-providers">${freeIds.map(chip).join('')}</div>`;
   }
@@ -3232,7 +3415,8 @@ let pinItem = null;
 let pinPrevFocus = null;  // Opener der Detailansicht — ueberlebt das Sheet
 
 function pinChipHtml(s, current) {
-  return `<button class="pin-chip${current === s.id ? ' is-current' : ''}" type="button" data-svc="${s.id}">${svcInlineLogoHtml(s)}<span>${esc(s.name)}</span></button>`;
+  const isCurrent = current === s.id;
+  return `<button class="pin-chip${isCurrent ? ' is-current' : ''}" type="button" data-svc="${s.id}" aria-pressed="${isCurrent}">${svcInlineLogoHtml(s)}<span>${esc(s.name)}</span></button>`;
 }
 
 function openPinSheet(item) {
@@ -3885,11 +4069,16 @@ function bindEvents() {
       if (!key) return;
       const shareUrl = `${window.location.origin}${window.location.pathname}?key=${encodeURIComponent(key)}`;
       try {
+        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+          throw new Error('Clipboard API unavailable');
+        }
         await navigator.clipboard.writeText(shareUrl);
         showCopyConfirmPill('Listen-Link kopiert');
       } catch (_) {
         $syncKeyInput.value = shareUrl;
+        if (typeof $syncKeyInput.focus === 'function') $syncKeyInput.focus();
         $syncKeyInput.select();
+        showAutoAddToast('Kopieren nicht möglich – Link ist markiert, bitte manuell kopieren.', 'error');
       }
     });
   }
@@ -3937,8 +4126,21 @@ function bindEvents() {
         }
       }
       else if (inspectedItemId) closeDesktopInspector();
+      else if (typeof document.querySelectorAll === 'function') {
+        document.querySelectorAll('.card:hover').forEach((c) => {
+          if (c && c.classList) c.classList.add('is-hover-dismissed');
+        });
+      }
     }
   });
+  if ($watchlist && typeof $watchlist.addEventListener === 'function') {
+    $watchlist.addEventListener('pointerout', (e) => {
+      const card = e.target && typeof e.target.closest === 'function' ? e.target.closest('.card.is-hover-dismissed') : null;
+      if (card && (!e.relatedTarget || !card.contains || !card.contains(e.relatedTarget))) {
+        card.classList.remove('is-hover-dismissed');
+      }
+    });
+  }
 }
 
 // ---- V1 Live-TV & 20:15 Programm (Getrennte Tabs: Live | 20:15 · ARD & ZDF | Sky & Joyn) ----
@@ -4003,10 +4205,10 @@ function berlinNowParts(nowDate = new Date()) {
       minute: '2-digit',
       hour12: false,
     }).formatToParts(d);
-    const h = Number(parts.find((p) => p.type === 'hour')?.value || 0);
-    const min = Number(parts.find((p) => p.type === 'minute')?.value || 0);
-    const day = parts.find((p) => p.type === 'day')?.value || '01';
-    const month = parts.find((p) => p.type === 'month')?.value || '01';
+    const _hp = parts.find((p) => p.type === 'hour'); const h = Number((_hp && _hp.value) || 0);
+    const _mp = parts.find((p) => p.type === 'minute'); const min = Number((_mp && _mp.value) || 0);
+    const _dp = parts.find((p) => p.type === 'day'); const day = (_dp && _dp.value) || '01';
+    const _mnp = parts.find((p) => p.type === 'month'); const month = (_mnp && _mnp.value) || '01';
     return { minutes: (h % 24) * 60 + min, ddmm: `${day}.${month}.` };
   } catch (_) {
     const d = new Date();
@@ -4017,7 +4219,7 @@ function berlinNowParts(nowDate = new Date()) {
 }
 
 function isSportItemToday(it, todayDdMm) {
-  const desc = String(it?.description || '').trim();
+  const desc = String((it && it.description) || '').trim();
   const m = /^(\d{2}\.\d{2}\.)/.exec(desc);
   if (!m) return true;
   return m[1] === todayDdMm;
@@ -4098,7 +4300,7 @@ function dedupeLiveBroadcasts(list) {
 const ARD_DAS_ERSTE_LIVE_URL = 'https://www.ardmediathek.de/live/Y3JpZDovL2Rhc2Vyc3RlLmRlL2xpdmUvY2xpcC9hYmNhMDdhMy0zNDc2LTQ4NTEtYjE2Mi1mZGU4ZjY0NmQ0YzQ';
 
 function liveChannelKey(it) {
-  return String(it?.channel || it?.shortChannel || '')
+  return String((it && (it.channel || it.shortChannel)) || '')
     .toLowerCase()
     .replace(/\s+(hd|uhd)$/i, '')
     .replace(/\s+/g, ' ')
@@ -4117,7 +4319,7 @@ function liveChannelRank(it) {
 
 function resolveLiveWebTarget(it) {
   const ch = liveChannelKey(it);
-  const track = resolveReceivableTrack(it) || it?.track || 'sat';
+  const track = resolveReceivableTrack(it) || (it && it.track) || 'sat';
   if (ch === 'das erste' || ch === 'ard') {
     return { track: 'sat', url: ARD_DAS_ERSTE_LIVE_URL, label: '▶ Das Erste Live ↗', badge: 'ARD', fallbackTag: 'ARD Mediathek Live' };
   }
@@ -4146,7 +4348,7 @@ function resolveLiveWebTarget(it) {
     return {
       track: 'sky',
       url: mac ? 'skygo://' : '',
-      skyCopyTitle: it?.channel || 'RTL',
+      skyCopyTitle: (it && it.channel) || 'RTL',
       label: mac ? '▶ Sky Go öffnen ↗' : '',
       badge: 'SKY',
       fallbackTag: 'Sky Stream / Sky Go',
@@ -4154,7 +4356,7 @@ function resolveLiveWebTarget(it) {
   }
   return {
     track,
-    url: it?.webUrl || (track === 'magenta' ? 'https://www.joyn.de/play/live-tv' : ARD_DAS_ERSTE_LIVE_URL),
+    url: (it && it.webUrl) || (track === 'magenta' ? 'https://www.joyn.de/play/live-tv' : ARD_DAS_ERSTE_LIVE_URL),
     label: 'Livestream ↗',
     badge: track === 'magenta' ? 'JOYN' : 'SAT',
     fallbackTag: track === 'magenta' ? 'Joyn Live (Free)' : 'Satellit · Free-TV HD',
@@ -4164,8 +4366,8 @@ function resolveLiveWebTarget(it) {
 function compareLiveFixedOrder(a, b) {
   const rankDiff = liveChannelRank(a) - liveChannelRank(b);
   if (rankDiff !== 0) return rankDiff;
-  const sa = parseHhMmMin(a?.startTime);
-  const sb = parseHhMmMin(b?.startTime);
+  const sa = parseHhMmMin(a && a.startTime);
+  const sb = parseHhMmMin(b && b.startTime);
   if (sa !== null && sb !== null && sa !== sb) return sa - sb;
   return (isLiveItemOnWatchlist(b) ? 1 : 0) - (isLiveItemOnWatchlist(a) ? 1 : 0);
 }
@@ -4190,7 +4392,7 @@ function buildPrimetimeItems(data, nowDate = new Date()) {
     .filter((s) => s && !s.isLive && isSportItemToday(s, ddmm))
     .filter((s) => !primeBase.some((p) => p && p.channel === s.channel && p.startTime === s.startTime));
   const inPrimetimeWindow = [...primeBase, ...eveningSport].filter((it) => {
-    const startMin = parseHhMmMin(it?.startTime);
+    const startMin = parseHhMmMin(it && it.startTime);
     return startMin !== null && startMin >= 19 * 60 + 15 && startMin <= 21 * 60 + 15;
   });
   const merged = dedupeLiveBroadcasts(inPrimetimeWindow.map((it) => ({ ...it, isLive: false })));
@@ -4216,12 +4418,13 @@ function renderLiveOpenAnchorHtml(it, { secBtn = false, ariaLabel = '' } = {}) {
   const trackCls = track === 'sky' ? ' track-sky' : (track === 'magenta' ? ' track-magenta' : '');
   const cls = secBtn ? 'live-sec-btn' : `live-cta-btn${trackCls}`;
   const label = secBtn ? `${target.badge} ↗` : target.label;
+  const cleanVisible = String(label || '').replace(/[▶↗]/g, '').trim();
   if (target.url === 'skygo://') {
     const copyTitle = target.skyCopyTitle || 'RTL';
-    const aria = ariaLabel || `${it.channel || 'RTL'} in Sky Go öffnen (kopiert Sendername)`;
+    const aria = ariaLabel || `${cleanVisible || (it.channel || 'RTL')} (kopiert Sendername für Sky Go)`;
     return `<a class="${cls}" href="skygo://" data-sky-copy="${escAttr(copyTitle)}" aria-label="${escAttr(aria)}">${esc(label)}</a>`;
   }
-  const aria = ariaLabel || `${it.channel || 'Sender'} direkt im Browser öffnen`;
+  const aria = ariaLabel || `${cleanVisible || (it.channel || 'Sender')} (öffnet neuen Tab)`;
   return `<a class="${cls}" href="${escAttr(target.url)}" target="_blank" rel="noopener" aria-label="${escAttr(aria)}">${esc(label)}</a>`;
 }
 
@@ -4281,7 +4484,7 @@ function renderLiveCardHtml(it, { viewMode = 'live', nowMin = 0, primetimeTunabl
       ? `<button class="live-sec-btn" type="button" data-live-act="trailer" data-live-id="${escAttr(it.id)}" aria-label="Trailer zu ${escAttr(it.title)} ansehen">▶ Trailer</button>`
       : '';
     const listBtn = allowAdd
-      ? `<button class="live-sec-btn${matchedItem ? ' on-list' : ''}" type="button" data-live-act="${matchedItem ? 'detail' : 'add'}" data-live-id="${escAttr(it.id)}" aria-label="${matchedItem ? escAttr(it.title + ' auf Watchlist ansehen') : escAttr(it.title + ' auf Watchlist setzen')}">${matchedItem ? '✓ Liste' : '+'}</button>`
+      ? `<button class="live-sec-btn${matchedItem ? ' on-list' : ''}" type="button" data-live-act="${matchedItem ? 'detail' : 'add'}" data-live-id="${escAttr(it.id)}" aria-label="${matchedItem ? escAttr('Liste: ' + it.title + ' ansehen') : escAttr(it.title + ' auf Merkliste setzen')}">${matchedItem ? '✓ Liste' : '+'}</button>`
       : '';
     actionsHtml = `<div class="live-card-actions">${primaryAction}${trailerBtn}${listBtn}</div>`;
   }
@@ -4544,7 +4747,7 @@ function formatShortDate(iso) {
 function matchPctForMag(it) {
   if (typeof it.match_pct === 'number' && it.match_pct > 0) return Math.round(it.match_pct);
   if (typeof it.taste_score === 'number' && it.taste_score > 0) {
-    return Math.max(70, Math.min(98, Math.round(it.taste_score * 100)));
+    return Math.max(40, Math.min(98, Math.round(it.taste_score * 100)));
   }
   return null;
 }
@@ -4611,6 +4814,7 @@ function switchMainView(view) {
       btn.setAttribute('aria-pressed', String(isOn));
     });
   }
+  renderTonightFocus();
   renderWeekStrip();
   updateMobileJumpPill();
   renderMiniActiveBar();
@@ -4710,7 +4914,7 @@ function buildProviderFilterBarHtml(all) {
   });
 
   const chips = [
-    `<button class="mag-prov-chip${activeMagProvider === 'all' ? ' active' : ''}" type="button" data-mag-prov="all">
+    `<button class="mag-prov-chip${activeMagProvider === 'all' ? ' active' : ''}" type="button" data-mag-prov="all" aria-pressed="${activeMagProvider === 'all'}">
       <span>Alle Dienste</span><span class="mag-prov-count">${all.length}</span>
     </button>`,
   ];
@@ -4718,13 +4922,13 @@ function buildProviderFilterBarHtml(all) {
   for (const id of orderedIds) {
     const svc = SERVICES.find((s) => s.id === id);
     if (!svc) continue;
-    chips.push(`<button class="mag-prov-chip${activeMagProvider === id ? ' active' : ''}" type="button" data-mag-prov="${escAttr(id)}">
+    chips.push(`<button class="mag-prov-chip${activeMagProvider === id ? ' active' : ''}" type="button" data-mag-prov="${escAttr(id)}" aria-pressed="${activeMagProvider === id}">
       ${svcInlineLogoHtml(svc)}<span>${esc(svc.name)}</span><span class="mag-prov-count">${counts.get(id)}</span>
     </button>`);
   }
 
   if (upcomingNoSvc > 0) {
-    chips.push(`<button class="mag-prov-chip${activeMagProvider === '__upcoming__' ? ' active' : ''}" type="button" data-mag-prov="__upcoming__">
+    chips.push(`<button class="mag-prov-chip${activeMagProvider === '__upcoming__' ? ' active' : ''}" type="button" data-mag-prov="__upcoming__" aria-pressed="${activeMagProvider === '__upcoming__'}">
       <span>🗓️ Demnächst</span><span class="mag-prov-count">${upcomingNoSvc}</span>
     </button>`);
   }
@@ -4828,7 +5032,7 @@ function spotlightHeroHtml(it) {
             <span aria-hidden="true">▶</span><span>Trailer</span>
           </button>
           <button class="btn-spot-add${onList ? ' added' : ''}" type="button" data-mag-action="add" data-mag-key="${escAttr(it.key)}">${esc(addLabel)}</button>
-          <button class="btn-spot-shortlist${onShort ? ' active' : ''}" type="button" data-mag-action="shortlist" data-mag-key="${escAttr(it.key)}" title="${onShort ? 'Auf deiner Shortlist' : 'Direkt auf Merkliste + Top-5-Shortlist setzen'}">
+          <button class="btn-spot-shortlist${onShort ? ' active' : ''}" type="button" data-mag-action="shortlist" data-mag-key="${escAttr(it.key)}" aria-pressed="${onShort}" aria-label="${escAttr(onShort ? it.title + ' von Shortlist entfernen' : 'Shortlist: ' + it.title + ' hinzufügen')}" title="${onShort ? 'Auf deiner Shortlist' : 'Direkt auf Merkliste + Top-5-Shortlist setzen'}">
             <span aria-hidden="true">${onShort ? '★' : '☆'}</span><span class="shortlist-word">Shortlist</span>
           </button>
         </div>
@@ -4940,7 +5144,7 @@ function renderDiscoverView() {
   const baseFiltered = filterMagazineByProvider(all, activeMagProvider);
 
   const isShortItem = (it) => (it.runtime && Number(it.runtime) <= 105) || (it.type === 'tv' && it.runtime && Number(it.runtime) <= 45);
-  const isFreeItem = (it) => !!primaryServiceForMag(it)?.free;
+  const isFreeItem = (it) => { const _ps = primaryServiceForMag(it); return Boolean(_ps && _ps.free); };
   const isMiniSeries = (it) => it.type === 'tv' && (!it.seasons || Number(it.seasons) <= 1);
 
   const shortCount = baseFiltered.filter(isShortItem).length;
@@ -5086,6 +5290,8 @@ function refreshDiscoverButtonStates() {
     const wlItem = findWatchlistItemForMag(it);
     const onShort = !!(wlItem && isOnShortlist(wlItem.id));
     btn.classList.toggle('active', onShort);
+    btn.setAttribute('aria-pressed', String(onShort));
+    btn.setAttribute('aria-label', onShort ? `${it.title} von Shortlist entfernen` : `Shortlist: ${it.title} hinzufügen`);
     btn.innerHTML = `<span aria-hidden="true">${onShort ? '★' : '☆'}</span><span class="shortlist-word">Shortlist</span>`;
   });
 }
@@ -5151,7 +5357,7 @@ function openMagazineItemDetail(key) {
     : '';
 
   const primarySvc = primaryServiceForMag(it);
-  const skyMagBtnHtml = primarySvc?.id === 'sky' && isMacDesktop()
+  const skyMagBtnHtml = primarySvc && primarySvc.id === 'sky' && isMacDesktop()
     ? `<a class="btn-primary-cta" href="skygo://" data-sky-copy="${escAttr(it.title || '')}" aria-label="Sky Go öffnen (kopiert Titel und startet Sky Go App)">
         <span aria-hidden="true">▶</span> Sky Go öffnen <span class="btn-cta-ext" aria-hidden="true">↗</span>
       </a>`
@@ -5488,20 +5694,46 @@ async function handleMagShortlistClick(key, btn) {
     addToShortlist(wlItem.id);
     showAutoAddToast(`★ „${it.title}" auf Merkliste & Shortlist`, 'success');
   }
+  renderWatchlist();
   refreshDiscoverButtonStates();
 }
 
-async function sendMagazineFeedback(key, action, title) {
-  if (!SYNC_ENABLED) return;
-  try {
-    await fetchT(MAGAZINE_FEEDBACK_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-API-Key': SYNC_KEY },
-      body: JSON.stringify({ key, action, title: title || '' }),
-    });
-  } catch (err) {
+let magFeedbackInFlight = null;
+
+function sendMagazineFeedback(key, action, title, meta) {
+  if (!SYNC_ENABLED) return Promise.resolve(true);
+  const payload = { key, action, title: title || '' };
+  if (meta && (meta.type === 'movie' || meta.type === 'tv')) payload.type = meta.type;
+  if (meta && Array.isArray(meta.genre_ids) && meta.genre_ids.length > 0) payload.genre_ids = meta.genre_ids;
+  const run = () => fetchT(MAGAZINE_FEEDBACK_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-API-Key': SYNC_KEY },
+    body: JSON.stringify(payload),
+  }).then((res) => Boolean(res && res.ok)).catch((err) => {
     console.warn('Magazine feedback failed:', err);
-  }
+    return false;
+  });
+  const next = magFeedbackInFlight
+    ? magFeedbackInFlight.then(run, run)
+    : run();
+  magFeedbackInFlight = next;
+  next.then(() => {
+    if (magFeedbackInFlight === next) magFeedbackInFlight = null;
+  });
+  return next;
+}
+
+function restoreMagazineItemSnapshot(removedSectionId, removedIndex, removedItem) {
+  const sec = magazine && Array.isArray(magazine.sections)
+    ? magazine.sections.find((s) => s.id === removedSectionId)
+    : null;
+  if (!sec || !Array.isArray(sec.items)) return;
+  const key = removedItem.key || `${removedItem.type}_${removedItem.tmdb_id}`;
+  if (sec.items.some((x) => (x.key || `${x.type}_${x.tmdb_id}`) === key)) return;
+  sec.items.splice(Math.min(removedIndex, sec.items.length), 0, removedItem);
+  if (magazine.counts) magazine.counts[sec.id] = sec.items.length;
+  updateViewCounts();
+  renderDiscoverView();
 }
 
 function dismissMagazineItemByKey(key) {
@@ -5529,18 +5761,20 @@ function dismissMagazineItemByKey(key) {
   }
   updateViewCounts();
   renderDiscoverView();
-  sendMagazineFeedback(key, 'dismiss', removedItem.title);
+  let undone = false;
+  sendMagazineFeedback(key, 'dismiss', removedItem.title, {
+    type: removedItem.type,
+    genre_ids: removedItem.genre_ids,
+  }).then((ok) => {
+    if (!ok && !undone) {
+      restoreMagazineItemSnapshot(removedSectionId, removedIndex, removedItem);
+      showAutoAddToast('Ausblenden konnte nicht gespeichert werden.', 'error');
+    }
+  });
 
   showUndoBar(`„${removedItem.title}" ausgeblendet`, () => {
-    const sec = magazine && Array.isArray(magazine.sections)
-      ? magazine.sections.find((s) => s.id === removedSectionId)
-      : null;
-    if (sec && Array.isArray(sec.items)) {
-      sec.items.splice(Math.min(removedIndex, sec.items.length), 0, removedItem);
-      if (magazine.counts) magazine.counts[sec.id] = sec.items.length;
-      updateViewCounts();
-      renderDiscoverView();
-    }
+    undone = true;
+    restoreMagazineItemSnapshot(removedSectionId, removedIndex, removedItem);
     sendMagazineFeedback(key, 'undo', removedItem.title);
   });
 }
@@ -5556,12 +5790,16 @@ async function refreshMagazineNow() {
     }, 22000);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    if (data && data.magazine) {
+    if (data && data.magazine && data.refreshed === true) {
       magazine = data.magazine;
       activeMagProvider = 'all';
       showAutoAddToast('✓ Frische Empfehlungen für dich gemischt', 'success');
+    } else if (data && data.cooldown) {
+      if (data.magazine) magazine = data.magazine;
+      showAutoAddToast('Auswahl wurde gerade erst gemischt — bitte kurz warten.', 'info');
     } else {
-      showAutoAddToast('Auswahl ist bereits auf dem neuesten Stand', 'info');
+      if (data && data.magazine) magazine = data.magazine;
+      showAutoAddToast((data && data.message) || 'Auswahl ist bereits auf dem neuesten Stand', 'info');
     }
   } catch (err) {
     console.error('Magazine refresh error:', err);
@@ -5615,7 +5853,7 @@ function addVorgemerkt(data) {
 // hat ein aelterer Client ihn zurueckgestuft, stellt der naechste Lauf ihn wieder her.
 // Rueckgabe: 'promoted' | 'changed' | 'demoted' | 'updated' | null. Mutiert das Item.
 function applyProviders(item, providers) {
-  const before = item.serviceId ?? null;
+  const before = item.serviceId != null ? item.serviceId : null;
   let next = before;
   if (!item.watched) {
     const pinned = pinnedService(item);
@@ -5645,7 +5883,7 @@ function isMacDesktop() {
   const ua = nav.userAgent || '';
   if (/iphone|ipad|ipod|android/i.test(ua)) return false;
   if ((nav.maxTouchPoints || 0) > 1) return false;
-  const platform = nav.userAgentData?.platform || nav.platform || '';
+  const platform = (nav.userAgentData && nav.userAgentData.platform) || nav.platform || '';
   return /mac/i.test(platform) || /macintosh|mac os x/i.test(ua);
 }
 
@@ -5657,27 +5895,38 @@ function skyCopyToastMessage(title) {
     : `„${title}" kopiert. In Sky Go ins Suchfeld einfügen.`;
 }
 
-function copyTextToClipboard(text) {
-  if (!text) return false;
-  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-    navigator.clipboard.writeText(text).catch(() => {});
-    return true;
-  }
+function fallbackCopyViaTextarea(text) {
   try {
     const prev = document.activeElement;
     const ta = document.createElement('textarea');
     ta.value = text;
     ta.setAttribute('readonly', '');
-    Object.assign(ta.style, { position: 'fixed', opacity: '0', pointerEvents: 'none' });
-    ($detailModal || document.body).appendChild(ta);
+    Object.assign(ta.style, { position: 'fixed', top: '0', left: '0', opacity: '0', pointerEvents: 'none' });
+    document.body.appendChild(ta);
     ta.select();
     const ok = document.execCommand('copy');
     ta.remove();
     if (prev && typeof prev.focus === 'function') prev.focus();
-    return ok;
+    return Boolean(ok);
   } catch (_) {
     return false;
   }
+}
+
+function copyTextToClipboard(text) {
+  if (!text) return false;
+  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      const p = navigator.clipboard.writeText(text);
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => fallbackCopyViaTextarea(text));
+      }
+      return true;
+    } catch (_) {
+      return fallbackCopyViaTextarea(text);
+    }
+  }
+  return fallbackCopyViaTextarea(text);
 }
 
 // Primaer-Aktion: direkt zum gewaehlten Anbieter (Link vom Worker: Such-Seite
@@ -5687,10 +5936,10 @@ function copyTextToClipboard(text) {
 // zur TMDB-Watch-Seite, statt "Bei <Dienst> ansehen" zu versprechen.
 function detailCtaHtml(item, svc) {
   if (!svc) return '<span class="detail-cta-slot"></span>';
-  let direct = !!item.providers?.direct?.[svc.id];
+  let direct = Boolean(item.providers && item.providers.direct && item.providers.direct[svc.id]);
   let link = direct ? item.providers.links[svc.id] : tmdbWatchUrl(item);
   // Such-Seite ohne Titel-Parameter (Disney+, Paramount+): ehrlich "suchen"
-  let prefilled = direct && item.providers?.prefilled?.[svc.id] !== false;
+  let prefilled = direct && (!item.providers || !item.providers.prefilled || item.providers.prefilled[svc.id] !== false);
   // Selbstheilung fuer gecachte skygo://-Links aus dem ersten WL-43-Versuch:
   // sofort auf den gueltigen https-Suchlink zurueckfuehren, damit iOS nie scheitert.
   if (svc.id === 'sky' && direct && typeof link === 'string' && link.startsWith('skygo://')) {
@@ -5737,7 +5986,7 @@ async function resolveVorgemerkt() {
   const reqEpoch = syncSwitchEpoch;
   const now = Date.now();
   const due = items
-    .filter(i => !i.watched && (!i.providers?.checkedAt || now - i.providers.checkedAt > AVAILABILITY_STALE_MS))
+    .filter(i => !i.watched && (!(i.providers && i.providers.checkedAt) || now - i.providers.checkedAt > AVAILABILITY_STALE_MS))
     .sort((a, b) => (a.serviceId == null ? 0 : 1) - (b.serviceId == null ? 0 : 1));
   if (due.length === 0) return;
   const results = await fetchAvailability(due.map(i => ({ type: i.type, id: i.tmdbId, title: i.title })));
@@ -5770,7 +6019,7 @@ async function addFromMagazine(it, opts = {}) {
   const checked = await fetchProviders(it.tmdb_id, it.type, it.title);
   const rankedApp = (Array.isArray(it.providers_app) ? it.providers_app : [])
     .filter(id => SERVICES.some(s => s.id === id))
-    .sort((a, b) => (SERVICES.find(s => s.id === b)?.free ? 1 : 0) - (SERVICES.find(s => s.id === a)?.free ? 1 : 0));
+    .sort((a, b) => { const _sa = SERVICES.find(s => s.id === a); const _sb = SERVICES.find(s => s.id === b); return ((_sb && _sb.free) ? 1 : 0) - ((_sa && _sa.free) ? 1 : 0); });
   const magProviders = checked || { flat: rankedApp, rent: [], buy: [], rentOnly: [], links: {}, direct: {} };
   if (magProviders.flat.length > 0) {
     const item = {

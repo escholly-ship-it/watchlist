@@ -1,0 +1,24 @@
+# Watchlist
+
+> Statische Progressive Web App (Vanilla HTML, CSS, JavaScript) mit optionaler Synchronisation ueber einen Cloudflare Worker zur Verwaltung von Filmen, Serien, Verfuegbarkeiten in Deutschland und Live-TV-Uebersichten.
+
+## Live-System & Quellcode
+
+- Web-App (GitHub Pages): https://escholly-ship-it.github.io/watchlist/
+- Repository: https://github.com/escholly-ship-it/watchlist
+- Lizenz / Status: Oeffentliches Frontend-Repository; persoenliche Sync-Listen sind ueber Schluessel in Cloudflare KV getrennt und nicht oeffentlich einsehbar.
+
+## Kernfunktionen
+
+- **Meine Liste:** Filme und Serien suchen, nach Streaming-Dienst, Genre, Laufzeit, Stimmung und Schnellsuche filtern, als geschaut markieren und auf einer Top-5-Shortlist sortieren.
+- **Anbieter-Pruefung (DE):** Freie Mediatheken (ARTE, ARD, ZDF, 3sat, KiKA) werden vor Abo-Diensten (Netflix, Prime Video, Disney+, Apple TV+, Sky Go, HBO Max, Paramount+, MagentaTV, Joyn, RTL+) priorisiert; Kauf-/Leihtitel gelten als vorgemerkt.
+- **Fuer dich (Magazin v3):** Personalisierte Empfehlungssektionen (Neu im Abo, Demnaechst, Aus deiner Liste gelernt) mit Trailer-Modal und Ausblenden-/Undo-Logik.
+- **Live & 20:15:** Uebersicht laufender Sendungen und Hauptabendprogramm fuer Das Erste, ZDF, RTL, Sat.1 und ProSieben.
+- **Offline & Plattformen:** Installierbare PWA (`manifest.json`, Service Worker `sw.js`) fuer Mobile (`320-480 px`), Tablet (`640-959 px`), Desktop (`>= 960 px`) und aeltere TV-WebViews.
+
+## Datenschutz & Grenzen
+
+- Diese Seite und `llms.txt` enthalten keine Sync-Schluessel, keine Zugangsdaten, keine API-Keys und keine personenbezogenen Daten.
+- Geteilte Empfehlungslinks (`?share=<movie|tv>:<tmdbId>`) enthalten bewusst keinen `key=`-Parameter.
+- Private Synchronisationsdaten hinter `/sync`, `/magazine`, `/availability`, `/tmdb/*` und `/live-tv` erfordern einen gueltigen `X-API-Key`.
+- Hinweis zu HTTP-Headern: GitHub Pages liefert statische Dateien ohne benutzerdefinierte Antwort-Header (`X-Content-Type-Options: nosniff` ist dort nicht konfigurierbar; Worker-JSON-Antworten setzen den Header explizit).

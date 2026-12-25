@@ -282,7 +282,7 @@ test('dismissMagazineItemByKey entfernt Titel sofort, sendet Feedback und Undo s
   assert.doesNotMatch(ctx._getEl('discoverView').innerHTML, /The Electric State/);
   assert.equal(calls.length, 1);
   assert.match(calls[0].url, /\/magazine\/feedback$/);
-  assert.deepEqual(calls[0].body, { key: 'movie_102', action: 'dismiss', title: 'The Electric State' });
+  assert.deepEqual(calls[0].body, { key: 'movie_102', action: 'dismiss', title: 'The Electric State', type: 'movie' });
 
   undoFn = ctx._lastUndoFn;
   assert.equal(typeof undoFn, 'function');
@@ -290,6 +290,7 @@ test('dismissMagazineItemByKey entfernt Titel sofort, sendet Feedback und Undo s
 
   assert.notEqual(ctx.findMagazineItem('movie_102'), null);
   assert.match(ctx._getEl('discoverView').innerHTML, /The Electric State/);
+  await new Promise((r) => setTimeout(r, 0));
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1].body, { key: 'movie_102', action: 'undo', title: 'The Electric State' });
 });

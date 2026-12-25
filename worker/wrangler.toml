@@ -27,9 +27,12 @@ database_id = "3d0dc369-ed32-49fe-8605-52dd6281ea75"
 [triggers]
 crons = ["0 3 * * *", "15 4 * * *", "30 4 * * *", "45 4 * * *", "0 5 * * *"]
 
-# Observability — make `wrangler tail` show structured logs.
+# Observability — make `wrangler tail` show structured logs without persisting logs.
 [observability]
 enabled = true
+
+[observability.logs]
+persist = false
 
 # ── Required secrets (set via `wrangler secret put <NAME>`) ────────────────
 # API_KEY              — legacy owner-key for /sync endpoint (PWA, optional)

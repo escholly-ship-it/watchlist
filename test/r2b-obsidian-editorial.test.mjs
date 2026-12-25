@@ -165,9 +165,9 @@ function loadR2bContext({ desktop = false } = {}) {
 
 test('R2b: HTML/CSS/SW setzen Zero-CLS, Zero-Blur, defer, Daumen-Dock & SWR v22 um', () => {
   assert.match(HTML_SRC, /<div class="empty-state hidden" id="emptyState">/);
-  assert.match(HTML_SRC, /<link rel="stylesheet" href="style\.css\?v=28">/);
-  assert.match(HTML_SRC, /<script defer src="sync-merge\.js\?v=28"><\/script>/);
-  assert.match(HTML_SRC, /<script defer src="app\.js\?v=28"><\/script>/);
+  assert.match(HTML_SRC, /<link rel="stylesheet" href="style\.css\?v=29">/);
+  assert.match(HTML_SRC, /<script defer src="sync-merge\.js\?v=29"><\/script>/);
+  assert.match(HTML_SRC, /<script defer src="app\.js\?v=29"><\/script>/);
   assert.match(HTML_SRC, /id="btnSearchExpand"/);
   assert.match(HTML_SRC, /id="scrollTopBtn"/);
   assert.match(HTML_SRC, /id="scrollTopLabel"/);
@@ -178,7 +178,7 @@ test('R2b: HTML/CSS/SW setzen Zero-CLS, Zero-Blur, defer, Daumen-Dock & SWR v22 
   assert.doesNotMatch(CSS_SRC, /backdrop-filter/);
   assert.match(CSS_SRC, /\.mobile-bottom-dock/);
   assert.match(CSS_SRC, /\.watchlist\.is-compact/);
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v28';/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v29';/);
   assert.match(SW_SRC, /\/\\\.\(\?:css\|js\)\$\/i\.test\(url\.pathname\)/);
   assert.match(SW_SRC, /event\.waitUntil\(networkPromise\)/);
   assert.match(SW_SRC, /trimCache\(cache, MAX_RUNTIME_ENTRIES\)/);

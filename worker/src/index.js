@@ -133,7 +133,7 @@ const AVAILABILITY_SERVICES = [
   { id: '3sat',      kind: 'free',         tmdbIds: [2211],       search: 'https://www.3sat.de/suche?q={q}' },
   { id: 'kika',      kind: 'free',         tmdbIds: [2081],       search: 'https://www.kika.de/suche?q={q}' },
   { id: 'netflix',   kind: 'subscription', tmdbIds: [8, 1796],    search: 'https://www.netflix.com/search?q={q}' },
-  { id: 'prime',     kind: 'subscription', tmdbIds: [9, 2100],    search: 'https://www.primevideo.com/search/ref=atv_nb_sug?phrase={q}' },
+  { id: 'prime',     kind: 'subscription', tmdbIds: [9, 119, 2100], search: 'https://www.primevideo.com/search/ref=atv_nb_sug?phrase={q}' },
   { id: 'disney',    kind: 'subscription', tmdbIds: [337],        search: 'https://www.disneyplus.com/de-de/browse/search' },
   { id: 'apple',     kind: 'subscription', tmdbIds: [350],        search: 'https://tv.apple.com/de/search?term={q}' },
   { id: 'sky',       kind: 'subscription', tmdbIds: [29],         search: 'https://www.sky.de/suche?query={q}' },
@@ -148,10 +148,8 @@ const AVAILABILITY_BY_TMDB = new Map();
 for (const svc of AVAILABILITY_SERVICES) {
   for (const tid of svc.tmdbIds) AVAILABILITY_BY_TMDB.set(tid, svc);
 }
-// Legacy TMDB aliases occasionally still returned in DE watch/providers
-const MAGAZINE_BY_TMDB = new Map(AVAILABILITY_BY_TMDB);
-if (!MAGAZINE_BY_TMDB.has(119)) MAGAZINE_BY_TMDB.set(119, AVAILABILITY_SERVICES.find((s) => s.id === 'prime'));
-if (!MAGAZINE_BY_TMDB.has(1773)) MAGAZINE_BY_TMDB.set(1773, AVAILABILITY_SERVICES.find((s) => s.id === 'joyn'));
+// Single source of truth: Magazin und Verfuegbarkeit nutzen exakt dieselbe Map.
+const MAGAZINE_BY_TMDB = AVAILABILITY_BY_TMDB;
 
 const ALL_PROVIDER_IDS_STR = [...MAGAZINE_BY_TMDB.keys()]
   .sort((a, b) => a - b)
@@ -160,6 +158,50 @@ const ALL_PROVIDER_IDS_STR = [...MAGAZINE_BY_TMDB.keys()]
 // 50 Subrequests je Invocation: 1 KV (Profil) + je Titel 1 TMDB-Aufruf + Marge.
 const AVAILABILITY_BATCH_MAX = 40;
 const RENT_ONLY_NAMES_MAX = 3;
+
+// Bidirektionale Film<->Serien-Genre-Aequivalenz (TMDB nutzt getrennte IDs fuer Action/Sci-Fi/Krieg)
+const GENRE_EQUIV = {
+  28: [10759],
+  12: [10759],
+  878: [10765],
+  14: [10765],
+  10752: [10768],
+  10759: [28, 12],
+  10765: [878, 14],
+  10768: [10752],
+};
+
+function mapGenresForMediaType(genreIds, mediaType) {
+  const out = new Set();
+  for (const raw of genreIds || []) {
+    const id = Number(raw);
+    if (!Number.isFinite(id)) continue;
+    if (mediaType === 'tv') {
+      if (id === 28 || id === 12) out.add(10759);
+      else if (id === 878 || id === 14) out.add(10765);
+      else if (id === 10752) out.add(10768);
+      else out.add(id);
+    } else {
+      if (id === 10759) { out.add(28); out.add(12); }
+      else if (id === 10765) { out.add(878); out.add(14); }
+      else if (id === 10768) out.add(10752);
+      else out.add(id);
+    }
+  }
+  return [...out];
+}
+
+function genreWeightFromTaste(tasteGenres, gid) {
+  if (!tasteGenres) return 0;
+  if (tasteGenres[gid] != null) return tasteGenres[gid];
+  const equiv = GENRE_EQUIV[gid];
+  if (!equiv) return 0;
+  let best = 0;
+  for (const eq of equiv) {
+    if (tasteGenres[eq] != null && tasteGenres[eq] > best) best = tasteGenres[eq];
+  }
+  return best;
+}
 
 const GENRE_MAP = {
   28: 'Action', 12: 'Abenteuer', 16: 'Animation', 35: 'Komoedie',
@@ -223,9 +265,24 @@ const DAILY_BUILD_CRON_SLOTS = {
 const MAGAZINE_ROSTER_KEY = 'config:magazine_members';
 const TEST_SYNC_KEY = 'a'.repeat(40);
 
-let tmdbCalls = 0;
-let kvCalls = 0;
-let ceilingHit = false;
+const FREE_TIER_SUBREQUEST_LIMIT = 48;
+
+function createBudget(tmdbCeiling = TMDB_CALL_CEILING, totalCeiling = FREE_TIER_SUBREQUEST_LIMIT) {
+  return { tmdbCalls: 0, kvCalls: 0, ceilingHit: false, tmdbCeiling, totalCeiling };
+}
+
+function canSpendSubrequest(budget, kind = 'kv', extra = 1) {
+  if (!budget) return true;
+  if (budget.tmdbCalls + budget.kvCalls + extra > budget.totalCeiling) {
+    budget.ceilingHit = true;
+    return false;
+  }
+  if (kind === 'tmdb' && budget.tmdbCalls + extra > budget.tmdbCeiling) {
+    budget.ceilingHit = true;
+    return false;
+  }
+  return true;
+}
 
 // ─────────────────────────────────────────────────────────────────────────
 // HTTP entrypoints
@@ -237,10 +294,11 @@ export default {
       return new Response(null, { headers: CORS_HEADERS });
     }
 
+    const budget = createBudget();
     const url = new URL(request.url);
 
     if (url.pathname === '/magazine-build' && request.method === 'POST') {
-      return handleMagazineBuild(request, env, ctx, url);
+      return handleMagazineBuild(request, env, ctx, url, budget);
     }
 
     if (url.pathname === '/rebuild-taste' && request.method === 'POST') {
@@ -249,8 +307,8 @@ export default {
         return jsonResponse({ error: 'Unauthorized' }, 401);
       }
       const member = url.searchParams.get('member') || env.OWNER_SYNC_KEY;
-      await rebuildTasteProfileCache(env, member);
-      const cached = await kvGet(env, tasteCacheKey(member), 'json');
+      await rebuildTasteProfileCache(env, member, null, budget);
+      const cached = await kvGet(env, tasteCacheKey(member), 'json', budget);
       return jsonResponse({
         ok: true,
         member: member.slice(0, 8),
@@ -265,25 +323,44 @@ export default {
 
     // Owner-scoped routes via X-API-Key
     const apiKey = request.headers.get('X-API-Key');
-    if (!apiKey || apiKey.length < MIN_KEY_LENGTH || !(await isAllowedKey(env, apiKey))) {
+    if (!apiKey || apiKey.length < MIN_KEY_LENGTH || !(await isAllowedKey(env, apiKey, budget))) {
       if (apiKey) console.warn('key rejected', apiKey.slice(0, 8));
       return jsonResponse({ error: 'Unauthorized' }, 401);
     }
     const kvKey = `watchlist:${apiKey}`;
 
     if (url.pathname === '/sync' && request.method === 'GET') {
-      let data = await kvGet(env, kvKey, 'json');
+      let data = null;
+      try {
+        data = await kvGet(env, kvKey, 'json', budget);
+      } catch (err) {
+        if (err instanceof SyntaxError) {
+          console.error('sync stored value corrupt JSON on GET, treated as empty', apiKey.slice(0, 8), String(err));
+          data = [];
+        } else {
+          console.error('sync KV read failed on GET', apiKey.slice(0, 8), String(err));
+          return jsonResponse({ error: 'Storage temporarily unavailable' }, 503);
+        }
+      }
       // Legacy single-tenant migration (kept from previous worker version)
       if (!data) {
-        const legacy = await kvGet(env, 'watchlist', 'json');
+        let legacy = null;
+        try {
+          legacy = await kvGet(env, 'watchlist', 'json', budget);
+        } catch (err) {
+          if (!(err instanceof SyntaxError)) {
+            console.error('legacy sync KV read failed on GET', apiKey.slice(0, 8), String(err));
+            return jsonResponse({ error: 'Storage temporarily unavailable' }, 503);
+          }
+        }
         if (legacy && apiKey === env.API_KEY) {
-          await kvPut(env, kvKey, JSON.stringify(legacy));
-          await kvDelete(env, 'watchlist');
+          await kvPut(env, kvKey, JSON.stringify(legacy), budget);
+          await kvDelete(env, 'watchlist', budget);
           data = legacy;
         }
       }
       zaehleNutzung(env, ctx, apiKey, 'abrufe');
-      return jsonResponse({ items: data || [], timestamp: Date.now() });
+      return jsonResponse({ items: Array.isArray(data) ? data : [], timestamp: Date.now() });
     }
 
     if (url.pathname === '/sync' && request.method === 'PUT') {
@@ -300,56 +377,63 @@ export default {
       if (!Array.isArray(body.items)) {
         return jsonResponse({ error: 'items must be an array' }, 400);
       }
-      // WL-42: zusammenfuehren statt ersetzen.
+      // WL-42: zusammenfuehren statt ersetzen. Nur SyntaxError (kaputtes JSON) gilt als leer;
+      // transiente KV-Fehler brechen mit 503 ab, damit keine Server-Titel ueberschrieben werden.
       let stored = null;
-      try { stored = await kvGet(env, kvKey, 'json'); } catch (err) {
-        console.error('sync stored value unreadable, treated as empty', apiKey.slice(0, 8), String(err));
+      try { stored = await kvGet(env, kvKey, 'json', budget); } catch (err) {
+        if (err instanceof SyntaxError) {
+          console.error('sync stored value unreadable, treated as empty', apiKey.slice(0, 8), String(err));
+        } else {
+          console.error('sync KV read failed on PUT', apiKey.slice(0, 8), String(err));
+          return jsonResponse({ error: 'Storage temporarily unavailable' }, 503);
+        }
       }
       const merged = mergeItems(body.items, Array.isArray(stored) ? stored : [], Date.now());
-      await kvPut(env, kvKey, JSON.stringify(merged));
+      await kvPut(env, kvKey, JSON.stringify(merged), budget);
       zaehleNutzung(env, ctx, apiKey, 'sendungen');
       return jsonResponse({ ok: true, count: merged.length, timestamp: Date.now() });
     }
 
     if (url.pathname === '/tmdb/search' && request.method === 'GET') {
-      return handleTmdbSearch(env, url);
+      return handleTmdbSearch(env, url, budget);
     }
 
     if (url.pathname === '/tmdb/details' && request.method === 'GET') {
-      return handleTmdbDetails(env, url);
+      return handleTmdbDetails(env, url, budget);
     }
 
     if (url.pathname === '/availability' && request.method === 'POST') {
-      return handleAvailability(request, env, apiKey);
+      return handleAvailability(request, env, apiKey, budget);
     }
 
     if (url.pathname === '/magazine' && request.method === 'GET') {
-      const magazine = await kvGet(env, `magazine:${apiKey}`, 'json');
+      const magazine = await kvGet(env, `magazine:${apiKey}`, 'json', budget);
       return jsonResponse({ magazine: magazine || null, timestamp: Date.now() });
     }
 
     if (url.pathname === '/live-tv' && request.method === 'GET') {
-      return handleLiveTv(env, url);
+      return handleLiveTv(env, url, createBudget(LIVE_TV_TMDB_MAX, FREE_TIER_SUBREQUEST_LIMIT));
     }
 
     if (url.pathname === '/magazine/feedback' && request.method === 'POST') {
-      return handleMagazineFeedback(request, env, apiKey);
+      return handleMagazineFeedback(request, env, apiKey, budget);
     }
 
     if (url.pathname === '/magazine/refresh' && request.method === 'POST') {
-      return handleMagazineRefresh(request, env, apiKey, url);
+      return handleMagazineRefresh(request, env, apiKey, url, budget);
     }
 
     return jsonResponse({ error: 'Not found' }, 404);
   },
 
   async scheduled(event, env, ctx) {
-    const roster = await loadMagazineRoster(env);
+    const budget = createBudget();
+    const roster = await loadMagazineRoster(env, budget);
     const day = Math.floor(event.scheduledTime / 86400000);
 
     if (event.cron === '0 3 * * *') {
       const member = roster[day % roster.length];
-      ctx.waitUntil(prewarmTasteIfStale(env, member));
+      ctx.waitUntil(prewarmTasteIfStale(env, member, budget));
       return;
     }
 
@@ -357,17 +441,17 @@ export default {
       const slot = DAILY_BUILD_CRON_SLOTS[event.cron];
       if (roster.length <= 4) {
         if (slot >= roster.length) return;
-        ctx.waitUntil(runMagazinePipeline(env, { dryRun: false, source: 'cron', syncKey: roster[slot] }));
+        ctx.waitUntil(runMagazinePipeline(env, { dryRun: false, source: 'cron', syncKey: roster[slot], budget }));
       } else {
         const member = roster[(day * 4 + slot) % roster.length];
-        ctx.waitUntil(runMagazinePipeline(env, { dryRun: false, source: 'cron', syncKey: member }));
+        ctx.waitUntil(runMagazinePipeline(env, { dryRun: false, source: 'cron', syncKey: member, budget }));
       }
       return;
     }
 
     if (event.cron === '0 16 * * *') {
       const member = roster[day % roster.length];
-      ctx.waitUntil(runMagazinePipeline(env, { dryRun: false, source: 'cron', syncKey: member }));
+      ctx.waitUntil(runMagazinePipeline(env, { dryRun: false, source: 'cron', syncKey: member, budget }));
       return;
     }
 
@@ -375,7 +459,7 @@ export default {
   },
 };
 
-async function handleMagazineFeedback(request, env, apiKey) {
+async function handleMagazineFeedback(request, env, apiKey, budget = createBudget()) {
   let body;
   try { body = await request.json(); } catch { body = null; }
   const key = body && typeof body.key === 'string' ? body.key.trim() : '';
@@ -384,18 +468,26 @@ async function handleMagazineFeedback(request, env, apiKey) {
   }
   const action = body && body.action === 'undo' ? 'undo' : 'dismiss';
   const title = body && typeof body.title === 'string' ? body.title.slice(0, 160) : '';
-  const dismissed = await loadMagazineDismissed(env, apiKey);
+  const mediaType = body && (body.type === 'movie' || body.type === 'tv')
+    ? body.type
+    : (key.startsWith('tv_') ? 'tv' : 'movie');
+  const genreIds = body && Array.isArray(body.genre_ids)
+    ? [...new Set(body.genre_ids.map((g) => Number(g)).filter((g) => Number.isInteger(g) && g > 0))].slice(0, 6)
+    : [];
+  const dismissed = await loadMagazineDismissed(env, apiKey, budget);
 
   if (action === 'undo') {
     delete dismissed[key];
-    await saveMagazineDismissed(env, apiKey, dismissed);
+    await saveMagazineDismissed(env, apiKey, dismissed, budget);
     return jsonResponse({ ok: true, key, action: 'undo', dismissedCount: Object.keys(dismissed).length });
   }
 
-  dismissed[key] = { ts: Math.floor(Date.now() / 1000), title };
-  await saveMagazineDismissed(env, apiKey, dismissed);
+  const entry = { ts: Math.floor(Date.now() / 1000), title, type: mediaType };
+  if (genreIds.length > 0) entry.genre_ids = genreIds;
+  dismissed[key] = entry;
+  await saveMagazineDismissed(env, apiKey, dismissed, budget);
 
-  const existing = await kvGet(env, `magazine:${apiKey}`, 'json');
+  const existing = await kvGet(env, `magazine:${apiKey}`, 'json', budget);
   if (existing && Array.isArray(existing.sections)) {
     let changed = false;
     const counts = { ...(existing.counts || {}) };
@@ -410,15 +502,15 @@ async function handleMagazineFeedback(request, env, apiKey) {
     }
     if (changed) {
       existing.counts = counts;
-      await kvPut(env, `magazine:${apiKey}`, JSON.stringify(existing));
+      await kvPut(env, `magazine:${apiKey}`, JSON.stringify(existing), budget);
     }
   }
 
   return jsonResponse({ ok: true, key, action: 'dismiss', dismissedCount: Object.keys(dismissed).length });
 }
 
-async function handleMagazineRefresh(request, env, apiKey, url) {
-  const existing = await kvGet(env, `magazine:${apiKey}`, 'json');
+async function handleMagazineRefresh(request, env, apiKey, url, budget = createBudget()) {
+  const existing = await kvGet(env, `magazine:${apiKey}`, 'json', budget);
   const nowSec = Math.floor(Date.now() / 1000);
   const force = url.searchParams.get('force') === '1';
   const resetCache = url.searchParams.get('resetCache') === '1';
@@ -429,8 +521,8 @@ async function handleMagazineRefresh(request, env, apiKey, url) {
 
   if (resetCache) {
     await Promise.all([
-      kvDelete(env, tasteCacheKey(apiKey)),
-      kvDelete(env, `magazine_seen:${apiKey}`),
+      kvDelete(env, tasteCacheKey(apiKey), budget),
+      kvDelete(env, `magazine_seen:${apiKey}`, budget),
     ]);
   }
 
@@ -449,6 +541,7 @@ async function handleMagazineRefresh(request, env, apiKey, url) {
     syncKey: apiKey,
     relaxSeen: true,
     excludeKeys: currentKeys,
+    budget,
   });
 
   if (!result.ok) {
@@ -460,11 +553,16 @@ async function handleMagazineRefresh(request, env, apiKey, url) {
     }, existing ? 200 : 502);
   }
 
-  const fresh = await kvGet(env, `magazine:${apiKey}`, 'json');
-  return jsonResponse({ ok: true, refreshed: true, magazine: fresh, counts: result.counts });
+  return jsonResponse({
+    ok: true,
+    refreshed: true,
+    magazine: result.magazine || existing || null,
+    counts: result.counts,
+    subrequests: result.subrequests,
+  });
 }
 
-async function handleMagazineBuild(request, env, ctx, url) {
+async function handleMagazineBuild(request, env, ctx, url, budget = createBudget()) {
   const adminKey = request.headers.get('X-Admin-Key');
   if (!env.ADMIN_KEY || adminKey !== env.ADMIN_KEY) {
     return jsonResponse({ error: 'Unauthorized' }, 401);
@@ -474,14 +572,14 @@ async function handleMagazineBuild(request, env, ctx, url) {
   // path is deliberately independent of the cron's round-robin index so an
   // operator never silently targets a different member than intended.
   const member = url.searchParams.get('member') || env.OWNER_SYNC_KEY;
-  const result = await runMagazinePipeline(env, { dryRun, source: 'manual', syncKey: member });
+  const result = await runMagazinePipeline(env, { dryRun, source: 'manual', syncKey: member, budget });
   return jsonResponse(result);
 }
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data, null, 2), {
     status,
-    headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+    headers: { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff', ...CORS_HEADERS },
   });
 }
 
@@ -491,18 +589,18 @@ function jsonResponse(data, status = 200) {
 // subrequest cost. No direct env.WATCHLIST_KV access anywhere else.
 // ─────────────────────────────────────────────────────────────────────────
 
-function kvGet(env, key, type = 'json') {
-  kvCalls++;
+function kvGet(env, key, type = 'json', budget = null) {
+  if (budget) budget.kvCalls++;
   return env.WATCHLIST_KV.get(key, type);
 }
 
-function kvPut(env, key, value) {
-  kvCalls++;
+function kvPut(env, key, value, budget = null) {
+  if (budget) budget.kvCalls++;
   return env.WATCHLIST_KV.put(key, value);
 }
 
-function kvDelete(env, key) {
-  kvCalls++;
+function kvDelete(env, key, budget = null) {
+  if (budget) budget.kvCalls++;
   return env.WATCHLIST_KV.delete(key);
 }
 
@@ -517,11 +615,11 @@ function kvDelete(env, key) {
 // wrapped in try/catch: a missing, non-JSON, or non-array config all degrade
 // to owner-only instead of throwing (e.g. config '"x"' parses to a String,
 // whose .filter would otherwise throw a TypeError).
-async function loadMagazineRoster(env) {
+async function loadMagazineRoster(env, budget = null) {
   const owner = env.OWNER_SYNC_KEY;
   let extra = [];
   try {
-    const raw = await kvGet(env, MAGAZINE_ROSTER_KEY, 'json');
+    const raw = await kvGet(env, MAGAZINE_ROSTER_KEY, 'json', budget);
     if (Array.isArray(raw)) {
       extra = raw.filter((k) =>
         typeof k === 'string' &&
@@ -582,14 +680,14 @@ async function nutzungPseudonym(syncKey) {
 // 5 Minuten. env.ALLOWLIST_TTL_MS gibt es nur in Tests.
 let allowlistCache = null; // { keys: Set, loadedAt: ms }
 
-async function isAllowedKey(env, key) {
+async function isAllowedKey(env, key, budget = null) {
   if (key === TEST_SYNC_KEY) return false;
   if (key === env.OWNER_SYNC_KEY || key === env.API_KEY) return true;
   const ttl = env.ALLOWLIST_TTL_MS !== undefined ? Number(env.ALLOWLIST_TTL_MS) : ALLOWLIST_TTL_MS;
   const now = Date.now();
   if (!allowlistCache || allowlistCache.loadedAt + ttl <= now) {
     try {
-      allowlistCache = { keys: await loadAllowedKeys(env), loadedAt: now };
+      allowlistCache = { keys: await loadAllowedKeys(env, budget), loadedAt: now };
     } catch (err) {
       console.error('Allowlist load failed:', err && err.message ? err.message : String(err));
       return false;
@@ -602,10 +700,10 @@ async function isAllowedKey(env, key) {
 // geparst: Fehlt eine Liste, ist sie kaputtes JSON oder kein Array, faellt nur
 // sie weg (Owner/API_KEY gelten oben, der Roster bleibt). Wirft nur bei einem
 // KV-Fehler.
-async function loadAllowedKeys(env) {
+async function loadAllowedKeys(env, budget = null) {
   const raws = await Promise.all([
-    kvGet(env, MAGAZINE_ROSTER_KEY, 'text'),
-    kvGet(env, SYNC_KEYS_KEY, 'text'),
+    kvGet(env, MAGAZINE_ROSTER_KEY, 'text', budget),
+    kvGet(env, SYNC_KEYS_KEY, 'text', budget),
   ]);
   const allowed = new Set();
   for (const raw of raws) {
@@ -652,12 +750,12 @@ async function readBodyCapped(request, maxBytes) {
 // the cache expires between 03:00 and 16:00, the magazine build is still
 // self-sufficient (loadOrBuildTasteProfile rebuilds inline) — so a member never
 // loses their issue on their day.
-async function prewarmTasteIfStale(env, syncKey) {
+async function prewarmTasteIfStale(env, syncKey, budget = createBudget()) {
   try {
-    const watchlist = liveItems(await loadWatchlist(env, syncKey));
+    const watchlist = liveItems(await loadWatchlist(env, syncKey, budget));
     if (watchlist.length === 0) return;
     const sig = computeWatchlistSignature(watchlist);
-    const cached = await kvGet(env, tasteCacheKey(syncKey), 'json');
+    const cached = await kvGet(env, tasteCacheKey(syncKey), 'json', budget);
     if (cached && cached.ts && cached.profile) {
       const ageDays = (Date.now() / 1000 - cached.ts) / 86400;
       if (ageDays < TASTE_CACHE_TTL_DAYS && cached.sig === sig) {
@@ -665,7 +763,7 @@ async function prewarmTasteIfStale(env, syncKey) {
         return;
       }
     }
-    await rebuildTasteProfileCache(env, syncKey, watchlist);
+    await rebuildTasteProfileCache(env, syncKey, watchlist, budget);
   } catch (err) {
     console.error('Taste pre-warm failed (best-effort):', err && err.message ? err.message : String(err));
   }
@@ -675,11 +773,9 @@ async function prewarmTasteIfStale(env, syncKey) {
 // Magazine pipeline (Magazin v3 — Multi-Member Family Intelligence)
 // ─────────────────────────────────────────────────────────────────────────
 
-async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = false, excludeKeys = null }) {
+async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = false, excludeKeys = null, budget = null }) {
   const startedAt = Date.now();
-  tmdbCalls = 0;
-  kvCalls = 0;
-  ceilingHit = false;
+  const reqBudget = budget || createBudget();
   const log = [];
   const note = (msg) => { log.push(msg); console.log(msg); };
 
@@ -690,7 +786,7 @@ async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = f
     const owner = syncKey || env.OWNER_SYNC_KEY;
     note(`Building magazine v3 for ${String(owner).slice(0, 8)} (source=${source})`);
 
-    const watchlist = await loadWatchlist(env, owner);
+    const watchlist = await loadWatchlist(env, owner, reqBudget);
     const live = liveItems(watchlist);
     note(`Watchlist: ${watchlist.length} items (${live.length} live)`);
 
@@ -705,10 +801,10 @@ async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = f
     }
 
     const { profile: taste, sample: tasteSample, seeds: tasteSeeds } =
-      await loadOrBuildTasteProfile(live, env, owner, note);
-    const seen = await loadMagazineSeen(env, owner);
-    const dismissed = await loadMagazineDismissed(env, owner);
-    const providerProfile = await loadProviderProfile(env, owner);
+      await loadOrBuildTasteProfile(live, env, owner, note, reqBudget);
+    const seen = await loadMagazineSeen(env, owner, reqBudget);
+    const dismissed = await loadMagazineDismissed(env, owner, reqBudget);
+    const providerProfile = await loadProviderProfile(env, owner, reqBudget);
     const memberProviders = deriveMemberProviders(live, providerProfile);
 
     note(`Seen=${Object.keys(seen).length} · Dismissed=${Object.keys(dismissed).length} · TopServices=${memberProviders.preferredIds.slice(0, 4).join(',') || 'default'}`);
@@ -719,24 +815,24 @@ async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = f
 
     // ── 1. Rubrik "neu": Blockbuster-Trends + Neuerscheinungen im Abo ──
     const [trendingRaw, windowRaw] = await Promise.all([
-      fetchTrendingWindow(env),
+      fetchTrendingWindow(env, reqBudget),
       fetchMagazineWindow(
         isoDate(addDays(today, -MAGAZINE_LOOKBACK_DAYS)),
         todayStr,
         1,
         5,
         env,
-        { providerIdsStr: memberProviders.tmdbIdsStr },
+        { providerIdsStr: memberProviders.tmdbIdsStr, budget: reqBudget },
       ),
     ]);
     let newRaw = mergeCandidateLists(windowRaw, trendingRaw);
-    note(`Neu raw candidates (window+trending): ${newRaw.length} (tmdbCalls=${tmdbCalls})`);
+    note(`Neu raw candidates (window+trending): ${newRaw.length} (tmdbCalls=${reqBudget.tmdbCalls})`);
 
     let { list: newScored, kills: newKills } = scoreAndFilter(
       newRaw, taste, watchlistIds, seen, { dismissed },
     );
 
-    if (newScored.length < MAGAZINE_MIN_NEW_CANDIDATES && tmdbCalls + 2 <= TMDB_CALL_CEILING) {
+    if (newScored.length < MAGAZINE_MIN_NEW_CANDIDATES && canSpendSubrequest(reqBudget, 'tmdb', 2)) {
       note(`Neu below threshold (${newScored.length} < ${MAGAZINE_MIN_NEW_CANDIDATES}) — fetching page 2`);
       const page2 = await fetchMagazineWindow(
         isoDate(addDays(today, -MAGAZINE_LOOKBACK_DAYS)),
@@ -744,7 +840,7 @@ async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = f
         2,
         5,
         env,
-        { providerIdsStr: memberProviders.tmdbIdsStr },
+        { providerIdsStr: memberProviders.tmdbIdsStr, budget: reqBudget },
       );
       newRaw = mergeCandidateLists(newRaw, page2);
       ({ list: newScored, kills: newKills } = scoreAndFilter(
@@ -769,11 +865,11 @@ async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = f
       1,
       0,
       env,
-      { upcoming: true },
+      { upcoming: true, budget: reqBudget },
     );
     // Schutz Stufe 1 gegen Kino-Wiederauffuehrungen alter Filme (z. B. 1984/2015)
     const upRaw = upRawAll.filter((r) => !r.release_year || r.release_year >= currentYear - 1);
-    note(`Demnaechst raw candidates: ${upRaw.length}/${upRawAll.length} (tmdbCalls=${tmdbCalls})`);
+    note(`Demnaechst raw candidates: ${upRaw.length}/${upRawAll.length} (tmdbCalls=${reqBudget.tmdbCalls})`);
 
     const newKeys = new Set(newScored.map((r) => r.key));
     const { list: upScored, kills: upKills } = scoreAndFilter(
@@ -795,23 +891,23 @@ async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = f
     let catScored = [];
     let catKills = { watchlist: 0, seen: 0, dismissed: 0, langQuality: 0, lowVotes: 0, lowRating: 0, belowTaste: 0, kept: 0 };
 
-    const seedCandidates = (tasteSeeds.length > 0 && tmdbCalls + 2 <= TMDB_CALL_CEILING)
-      ? await fetchSeedRecommendations(tasteSeeds.slice(0, 2), env)
+    const seedCandidates = (tasteSeeds.length > 0 && canSpendSubrequest(reqBudget, 'tmdb', 2))
+      ? await fetchSeedRecommendations(tasteSeeds.slice(0, 2), env, reqBudget)
       : [];
 
     let catalogCandidates = [];
     if (topGenreIds.length === 0 && seedCandidates.length === 0) {
       note('Entdeckt skipped — taste profile has no genres or seeds');
-    } else if (topGenreIds.length > 0 && tmdbCalls + 2 <= TMDB_CALL_CEILING) {
-      catalogCandidates = await fetchCatalogWindow(topGenreIds, memberProviders.tmdbIdsStr, env);
+    } else if (topGenreIds.length > 0 && canSpendSubrequest(reqBudget, 'tmdb', 2)) {
+      catalogCandidates = await fetchCatalogWindow(topGenreIds, memberProviders.tmdbIdsStr, env, reqBudget);
     } else if (topGenreIds.length > 0) {
-      ceilingHit = true;
+      reqBudget.ceilingHit = true;
       note('Entdeckt catalog discover skipped — TMDB budget near ceiling');
     }
 
     const combinedEntdecktRaw = mergeCandidateLists(seedCandidates, catalogCandidates);
     if (combinedEntdecktRaw.length > 0) {
-      note(`Entdeckt raw candidates (seeds=${seedCandidates.length} + catalog=${catalogCandidates.length}): ${combinedEntdecktRaw.length} (tmdbCalls=${tmdbCalls})`);
+      note(`Entdeckt raw candidates (seeds=${seedCandidates.length} + catalog=${catalogCandidates.length}): ${combinedEntdecktRaw.length} (tmdbCalls=${reqBudget.tmdbCalls})`);
       const upKeys = new Set(upScored.map((r) => r.key));
       const usedKeys = new Set([...newKeys, ...upKeys]);
       ({ list: catScored, kills: catKills } = scoreAndFilter(
@@ -834,12 +930,12 @@ async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = f
     }
 
     // ── Proportionales Enrichment-Budget je Rubrik (Neu → Entdeckt → Demnaechst) ──
-    const remBeforeNeu = Math.max(0, TMDB_CALL_CEILING - tmdbCalls);
-    const neuMaxCalls = Math.max(4, Math.min(11, Math.floor(remBeforeNeu * 0.46)));
+    const remBeforeNeu = Math.max(0, Math.min(reqBudget.tmdbCeiling - reqBudget.tmdbCalls, reqBudget.totalCeiling - reqBudget.tmdbCalls - reqBudget.kvCalls - 2));
+    const neuMaxCalls = Math.max(0, Math.min(11, Math.floor(remBeforeNeu * 0.46)));
     const neuItems = await enrichMagazineItems(
       newScored,
       MAGAZINE_NEW_COUNT,
-      { requireProviders: true, sectionId: 'neu', memberProviders, maxCalls: neuMaxCalls },
+      { requireProviders: true, sectionId: 'neu', memberProviders, maxCalls: neuMaxCalls, budget: reqBudget },
       taste,
       tasteSample,
       env,
@@ -847,14 +943,14 @@ async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = f
     );
 
     const enrichedKeys = new Set(neuItems.map((x) => x.key));
-    const remBeforeEntdeckt = Math.max(0, TMDB_CALL_CEILING - tmdbCalls);
+    const remBeforeEntdeckt = Math.max(0, Math.min(reqBudget.tmdbCeiling - reqBudget.tmdbCalls, reqBudget.totalCeiling - reqBudget.tmdbCalls - reqBudget.kvCalls - 2));
     const entdecktMaxCalls = upScored.length > 0
-      ? Math.max(3, Math.min(8, Math.floor(remBeforeEntdeckt * 0.65)))
+      ? Math.max(0, Math.min(8, Math.floor(remBeforeEntdeckt * 0.65)))
       : Math.min(MAGAZINE_ENRICH_CAP, remBeforeEntdeckt);
     const entdecktItems = await enrichMagazineItems(
       catScored.filter((c) => !enrichedKeys.has(c.key)),
       MAGAZINE_CATALOG_COUNT,
-      { requireProviders: true, sectionId: 'entdeckt', reasonPrefix: '', memberProviders, maxCalls: entdecktMaxCalls },
+      { requireProviders: true, sectionId: 'entdeckt', reasonPrefix: '', memberProviders, maxCalls: entdecktMaxCalls, budget: reqBudget },
       taste,
       tasteSample,
       env,
@@ -862,10 +958,11 @@ async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = f
     );
     for (const it of entdecktItems) enrichedKeys.add(it.key);
 
+    const remBeforeUp = Math.max(0, Math.min(reqBudget.tmdbCeiling - reqBudget.tmdbCalls, reqBudget.totalCeiling - reqBudget.tmdbCalls - reqBudget.kvCalls - 2));
     const upItems = await enrichMagazineItems(
       upScored.filter((c) => !enrichedKeys.has(c.key)),
       MAGAZINE_UPCOMING_COUNT,
-      { requireProviders: false, sectionId: 'demnaechst', rejectOldPrimaryYear: currentYear - 1, memberProviders },
+      { requireProviders: false, sectionId: 'demnaechst', rejectOldPrimaryYear: currentYear - 1, memberProviders, maxCalls: remBeforeUp, budget: reqBudget },
       taste,
       tasteSample,
       env,
@@ -877,7 +974,7 @@ async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = f
     upItems.sort((a, b) =>
       ((a.upcoming_date || a.release_date) || '').localeCompare((b.upcoming_date || b.release_date) || ''));
 
-    note(`Enriched: neu=${neuItems.length} demnaechst=${upItems.length} entdeckt=${entdecktItems.length} (tmdbCalls=${tmdbCalls}, ceilingHit=${ceilingHit})`);
+    note(`Enriched: neu=${neuItems.length} demnaechst=${upItems.length} entdeckt=${entdecktItems.length} (tmdbCalls=${reqBudget.tmdbCalls}, ceilingHit=${reqBudget.ceilingHit})`);
 
     const kills = { neu: newKills, demnaechst: upKills, entdeckt: catKills };
 
@@ -885,8 +982,8 @@ async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = f
       const msg = 'Magazin diese Woche übersprungen — keine passenden Titel gefunden.';
       note(msg);
       return {
-        ok: false, source, skipped: true, message: msg, kills, capped: ceilingHit,
-        subrequests: { tmdb: tmdbCalls, kv: kvCalls, total: tmdbCalls + kvCalls },
+        ok: false, source, skipped: true, message: msg, kills, capped: reqBudget.ceilingHit,
+        subrequests: { tmdb: reqBudget.tmdbCalls, kv: reqBudget.kvCalls, total: reqBudget.tmdbCalls + reqBudget.kvCalls },
         log, elapsedMs: Date.now() - startedAt,
       };
     }
@@ -919,30 +1016,31 @@ async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = f
     };
 
     if (dryRun) {
-      const kvLive = kvCalls + 2;
+      const kvLive = reqBudget.kvCalls + 2;
       return {
-        ok: true, source, dryRun: true, magazine, kills, capped: ceilingHit,
-        subrequests: { tmdb: tmdbCalls, kv: kvLive, total: tmdbCalls + kvLive },
+        ok: true, source, dryRun: true, magazine, kills, capped: reqBudget.ceilingHit,
+        subrequests: { tmdb: reqBudget.tmdbCalls, kv: kvLive, total: reqBudget.tmdbCalls + kvLive },
         log, elapsedMs: Date.now() - startedAt,
       };
     }
 
-    await kvPut(env, `magazine:${owner}`, JSON.stringify(magazine));
+    await kvPut(env, `magazine:${owner}`, JSON.stringify(magazine), reqBudget);
 
     const now = Math.floor(Date.now() / 1000);
     for (const it of [...neuItems, ...upItems, ...entdecktItems]) {
       seen[it.key] = { title: it.title, ts: now, date: todayStr };
     }
-    await saveMagazineSeen(env, owner, seen);
+    await saveMagazineSeen(env, owner, seen, reqBudget);
 
     return {
       ok: true,
       source,
+      magazine,
       issue: magazine.issue,
       counts: magazine.counts,
       kills,
-      capped: ceilingHit,
-      subrequests: { tmdb: tmdbCalls, kv: kvCalls, total: tmdbCalls + kvCalls },
+      capped: reqBudget.ceilingHit,
+      subrequests: { tmdb: reqBudget.tmdbCalls, kv: reqBudget.kvCalls, total: reqBudget.tmdbCalls + reqBudget.kvCalls },
       log,
       elapsedMs: Date.now() - startedAt,
     };
@@ -960,8 +1058,8 @@ function requireSecret(env, name) {
 // KV: owner watchlist + magazine seen & dismissed state
 // ─────────────────────────────────────────────────────────────────────────
 
-async function loadWatchlist(env, syncKey) {
-  const data = await kvGet(env, `watchlist:${syncKey}`, 'json');
+async function loadWatchlist(env, syncKey, budget = null) {
+  const data = await kvGet(env, `watchlist:${syncKey}`, 'json', budget);
   return Array.isArray(data) ? data : [];
 }
 
@@ -969,8 +1067,8 @@ function liveItems(list) {
   return list.filter((it) => it && !it.deleted && !it.deletedAt);
 }
 
-async function loadMagazineSeen(env, syncKey) {
-  const raw = await kvGet(env, `magazine_seen:${syncKey}`, 'json');
+async function loadMagazineSeen(env, syncKey, budget = null) {
+  const raw = await kvGet(env, `magazine_seen:${syncKey}`, 'json', budget);
   if (!raw || typeof raw !== 'object') return {};
   const cutoff = Math.floor(Date.now() / 1000) - MAGAZINE_SEEN_DAYS * 86400;
   const fresh = {};
@@ -989,12 +1087,12 @@ function filterRecentSeen(seen, days) {
   return recent;
 }
 
-async function saveMagazineSeen(env, syncKey, state) {
-  await kvPut(env, `magazine_seen:${syncKey}`, JSON.stringify(state));
+async function saveMagazineSeen(env, syncKey, state, budget = null) {
+  await kvPut(env, `magazine_seen:${syncKey}`, JSON.stringify(state), budget);
 }
 
-async function loadMagazineDismissed(env, syncKey) {
-  const raw = await kvGet(env, `magazine_dismissed:${syncKey}`, 'json');
+async function loadMagazineDismissed(env, syncKey, budget = null) {
+  const raw = await kvGet(env, `magazine_dismissed:${syncKey}`, 'json', budget);
   if (!raw || typeof raw !== 'object') return {};
   const cutoff = Math.floor(Date.now() / 1000) - MAGAZINE_DISMISSED_DAYS * 86400;
   const entries = Object.entries(raw)
@@ -1004,15 +1102,18 @@ async function loadMagazineDismissed(env, syncKey) {
   return Object.fromEntries(entries);
 }
 
-async function saveMagazineDismissed(env, syncKey, state) {
-  await kvPut(env, `magazine_dismissed:${syncKey}`, JSON.stringify(state));
+async function saveMagazineDismissed(env, syncKey, state, budget = null) {
+  await kvPut(env, `magazine_dismissed:${syncKey}`, JSON.stringify(state), budget);
 }
 
 // ─────────────────────────────────────────────────────────────────────────
 // TMDB client
 // ─────────────────────────────────────────────────────────────────────────
 
-async function tmdbGet(path, params, env) {
+async function tmdbGet(path, params, env, budget = null) {
+  if (budget && !canSpendSubrequest(budget, 'tmdb', 1)) {
+    return null;
+  }
   const url = new URL(`${TMDB_BASE}/${path}`);
   url.searchParams.set('api_key', env.TMDB_API_KEY);
   url.searchParams.set('language', 'de-DE');
@@ -1021,7 +1122,7 @@ async function tmdbGet(path, params, env) {
       if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
     }
   }
-  tmdbCalls++;
+  if (budget) budget.tmdbCalls++;
   try {
     const resp = await fetch(url.toString(), { cf: { cacheTtl: 60, cacheEverything: true } });
     if (!resp.ok) {
@@ -1047,10 +1148,10 @@ function parseMediaRef(type, id) {
   return { type, id: n };
 }
 
-async function handleTmdbSearch(env, url) {
+async function handleTmdbSearch(env, url, budget = null) {
   const q = (url.searchParams.get('q') || '').trim();
   if (!q || q.length > 200) return jsonResponse({ error: 'q required' }, 400);
-  const data = await tmdbGet('search/multi', { query: q, page: 1, include_adult: false }, env);
+  const data = await tmdbGet('search/multi', { query: q, page: 1, include_adult: false }, env, budget);
   if (!data) return jsonResponse({ error: 'TMDB unavailable' }, 502);
   const results = (data.results || [])
     .filter((r) => r.media_type === 'movie' || r.media_type === 'tv')
@@ -1058,14 +1159,14 @@ async function handleTmdbSearch(env, url) {
   return jsonResponse({ results });
 }
 
-async function handleTmdbDetails(env, url) {
+async function handleTmdbDetails(env, url, budget = null) {
   const ref = parseMediaRef(url.searchParams.get('type'), url.searchParams.get('id'));
   if (!ref) return jsonResponse({ error: 'type and id required' }, 400);
   const withVideos = url.searchParams.get('videos') === '1';
   const params = withVideos
     ? { append_to_response: 'videos', include_video_language: 'de,en,null' }
     : null;
-  const data = await tmdbGet(`${ref.type}/${ref.id}`, params, env);
+  const data = await tmdbGet(`${ref.type}/${ref.id}`, params, env, budget);
   if (!data) return jsonResponse({ error: 'TMDB unavailable' }, 502);
   return jsonResponse(data);
 }
@@ -1076,8 +1177,8 @@ async function handleTmdbDetails(env, url) {
 
 // Profil je Sync-Key: geordnete Liste von Dienst-IDs (Abos). Fehlt es, zaehlen
 // alle Abo-Dienste des Katalogs in Katalog-Reihenfolge — Leihen/Kaufen nie.
-async function loadProviderProfile(env, syncKey) {
-  const raw = await kvGet(env, `config:providers:${syncKey}`, 'json');
+async function loadProviderProfile(env, syncKey, budget = null) {
+  const raw = await kvGet(env, `config:providers:${syncKey}`, 'json', budget);
   const known = new Set(AVAILABILITY_SERVICES.filter((s) => s.kind === 'subscription').map((s) => s.id));
   if (Array.isArray(raw)) {
     const ordered = raw.filter((id) => known.has(id));
@@ -1140,7 +1241,8 @@ function rankAvailability(de, profile, title, ref) {
   };
 }
 
-async function handleAvailability(request, env, apiKey) {
+async function handleAvailability(request, env, apiKey, budget = null) {
+  const reqBudget = budget || createBudget(AVAILABILITY_BATCH_MAX, FREE_TIER_SUBREQUEST_LIMIT);
   let body;
   try { body = await request.json(); } catch { body = null; }
   const list = body && Array.isArray(body.items) ? body.items : null;
@@ -1148,13 +1250,14 @@ async function handleAvailability(request, env, apiKey) {
   if (list.length > AVAILABILITY_BATCH_MAX) {
     return jsonResponse({ error: `at most ${AVAILABILITY_BATCH_MAX} items` }, 400);
   }
-  const profile = await loadProviderProfile(env, apiKey);
+  const profile = await loadProviderProfile(env, apiKey, reqBudget);
+  reqBudget.tmdbCeiling = Math.max(reqBudget.tmdbCeiling, AVAILABILITY_BATCH_MAX);
   const results = {};
   await Promise.all(list.map(async (it) => {
     const ref = it && parseMediaRef(it.type, it.id);
     if (!ref) return;
     const key = `${ref.type}:${ref.id}`;
-    const data = await tmdbGet(`${ref.type}/${ref.id}/watch/providers`, null, env);
+    const data = await tmdbGet(`${ref.type}/${ref.id}/watch/providers`, null, env, reqBudget);
     if (!data) { results[key] = { error: 'TMDB unavailable' }; return; }
     const de = data.results && data.results.DE;
     const title = typeof it.title === 'string' ? it.title.slice(0, 200) : '';
@@ -1194,7 +1297,7 @@ function deriveMemberProviders(liveWatchlist, explicitProfile) {
 
   let preferredIds;
   let allowedServiceIds;
-  if (explicitProfile && explicitProfile.fromKv && explicitProfile.subscriptions.length > 0) {
+  if (explicitProfile && explicitProfile.fromKv) {
     preferredIds = [...explicitProfile.subscriptions];
     allowedServiceIds = new Set([
       ...AVAILABILITY_SERVICES.filter((s) => s.kind === 'free').map((s) => s.id),
@@ -1223,14 +1326,12 @@ function deriveMemberProviders(liveWatchlist, explicitProfile) {
   };
 }
 
-async function loadOrBuildTasteProfile(watchlist, env, syncKey, note) {
+async function loadOrBuildTasteProfile(watchlist, env, syncKey, note, budget = null) {
   const sig = computeWatchlistSignature(watchlist);
-  const cached = await kvGet(env, tasteCacheKey(syncKey), 'json');
+  const cached = await kvGet(env, tasteCacheKey(syncKey), 'json', budget);
   if (cached && cached.ts && cached.profile) {
     const ageDays = (Date.now() / 1000 - cached.ts) / 86400;
-    const prevCount = typeof cached.liveCount === 'number' ? cached.liveCount : watchlist.length;
-    const countDelta = Math.abs(watchlist.length - prevCount);
-    const sigFresh = !cached.sig || (cached.sig === sig || countDelta < 4);
+    const sigFresh = Boolean(cached.sig && cached.sig === sig);
     if (ageDays < TASTE_CACHE_TTL_DAYS && sigFresh) {
       note(`Taste profile: KV cache hit (${ageDays.toFixed(1)}d old)`);
       return {
@@ -1239,12 +1340,20 @@ async function loadOrBuildTasteProfile(watchlist, env, syncKey, note) {
         seeds: extractAnchorSeeds(watchlist, cached.sample || []),
       };
     }
-    note(`Taste profile: KV cache stale/changed (${ageDays.toFixed(1)}d, delta=${countDelta}) — rebuilding inline`);
+    if (budget && !canSpendSubrequest(budget, 'tmdb', Math.min(TASTE_SAMPLE_SIZE, watchlist.length))) {
+      note(`Taste profile: stale (${ageDays.toFixed(1)}d) but budget tight — reusing cache`);
+      return {
+        profile: cached.profile,
+        sample: cached.sample || [],
+        seeds: extractAnchorSeeds(watchlist, cached.sample || []),
+      };
+    }
+    note(`Taste profile: KV cache stale/changed (${ageDays.toFixed(1)}d, sigMatch=${sigFresh}) — rebuilding inline`);
   } else {
     note('Taste profile: no KV cache — building inline');
   }
 
-  const { profile, sample } = await buildTasteProfile(watchlist, env, TASTE_SAMPLE_SIZE);
+  const { profile, sample } = await buildTasteProfile(watchlist, env, TASTE_SAMPLE_SIZE, budget);
   await kvPut(
     env,
     tasteCacheKey(syncKey),
@@ -1255,6 +1364,7 @@ async function loadOrBuildTasteProfile(watchlist, env, syncKey, note) {
       liveCount: watchlist.length,
       ts: Math.floor(Date.now() / 1000),
     }),
+    budget,
   );
   return {
     profile,
@@ -1263,19 +1373,18 @@ async function loadOrBuildTasteProfile(watchlist, env, syncKey, note) {
   };
 }
 
-async function rebuildTasteProfileCache(env, syncKey, preloadedLive = null) {
+async function rebuildTasteProfileCache(env, syncKey, preloadedLive = null, budget = null) {
+  const reqBudget = budget || createBudget();
   console.log(`Taste-profile rebuild starting for ${String(syncKey).slice(0, 8)}`);
-  tmdbCalls = 0;
-  kvCalls = 0;
   requireSecret(env, 'OWNER_SYNC_KEY');
   requireSecret(env, 'TMDB_API_KEY');
-  const watchlist = preloadedLive || liveItems(await loadWatchlist(env, syncKey));
+  const watchlist = preloadedLive || liveItems(await loadWatchlist(env, syncKey, reqBudget));
   if (watchlist.length === 0) {
     console.log('Watchlist empty — skipping taste-profile rebuild');
     return;
   }
   const sig = computeWatchlistSignature(watchlist);
-  const { profile, sample } = await buildTasteProfile(watchlist, env, TASTE_PREWARM_SAMPLE_SIZE);
+  const { profile, sample } = await buildTasteProfile(watchlist, env, TASTE_PREWARM_SAMPLE_SIZE, reqBudget);
   await kvPut(
     env,
     tasteCacheKey(syncKey),
@@ -1286,6 +1395,7 @@ async function rebuildTasteProfileCache(env, syncKey, preloadedLive = null) {
       liveCount: watchlist.length,
       ts: Math.floor(Date.now() / 1000),
     }),
+    reqBudget,
   );
   console.log(`Taste profile rebuilt and cached: genres=${Object.keys(profile.genres).length} decades=${Object.keys(profile.decades).length} cast=${Object.keys(profile.cast).length} sample=${sample.length}`);
 }
@@ -1358,7 +1468,7 @@ function extractAnchorSeeds(watchlist, sample) {
   });
 }
 
-async function buildTasteProfile(watchlist, env, sampleSize = TASTE_SAMPLE_SIZE) {
+async function buildTasteProfile(watchlist, env, sampleSize = TASTE_SAMPLE_SIZE, budget = null) {
   if (!Array.isArray(watchlist) || watchlist.length === 0) {
     return {
       profile: {
@@ -1383,6 +1493,7 @@ async function buildTasteProfile(watchlist, env, sampleSize = TASTE_SAMPLE_SIZE)
         `${item.type || 'movie'}/${item.tmdbId}`,
         { append_to_response: 'credits' },
         env,
+        budget,
       ).then((data) => ({ item, data })),
     ),
   );
@@ -1502,13 +1613,25 @@ function passesLanguageAndQualityGate(item, { upcoming = false } = {}) {
   return votes >= 500 && rating >= 7.4;
 }
 
-function scoreWithTaste(item, taste) {
+function buildDismissedGenreCounts(dismissedState) {
+  const counts = new Map();
+  for (const entry of Object.values(dismissedState || {})) {
+    if (!entry || !Array.isArray(entry.genre_ids)) continue;
+    for (const gid of entry.genre_ids) {
+      const n = Number(gid);
+      if (Number.isInteger(n) && n > 0) counts.set(n, (counts.get(n) || 0) + 1);
+    }
+  }
+  return counts;
+}
+
+function scoreWithTaste(item, taste, dismissedGenres = null) {
   const gIds = item.genre_ids || [];
   const hasTasteGenres = taste && taste.genres && Object.keys(taste.genres).length > 0;
 
   let gScore = 0;
   if (gIds.length > 0 && hasTasteGenres) {
-    const scores = gIds.map((gid) => taste.genres[gid] || 0).sort((a, b) => b - a);
+    const scores = gIds.map((gid) => genreWeightFromTaste(taste.genres, gid)).sort((a, b) => b - a);
     const top1 = scores[0] || 0;
     const top2Avg = scores.length > 1 ? (scores[0] + scores[1]) / 2 : top1;
     // Bestraft mehrteilige Blockbuster (Action+Sci-Fi+Abenteuer) nicht mehr durch Durchschnitt ueber alle Genres
@@ -1557,8 +1680,18 @@ function scoreWithTaste(item, taste) {
     ? 1.0
     : (EURO_LANGUAGES.has(lang) ? 0.93 : 0.88);
 
+  // Sanfte Abwertung bei wiederholt ausgeblendeten Genres (>= 2x abgelehnt)
+  let dismissPenalty = 0;
+  if (dismissedGenres && dismissedGenres.size > 0 && gIds.length > 0) {
+    let repeated = 0;
+    for (const gid of gIds) {
+      if ((dismissedGenres.get(Number(gid)) || 0) >= 2) repeated++;
+    }
+    if (repeated > 0) dismissPenalty = Math.min(0.08, repeated * 0.04);
+  }
+
   // Kalibrierung auf realistische 0..0.98 Skala (damit Web & TV echte Match-% anzeigen)
-  const calibrated = Math.min(0.98, base * langFactor * 1.08);
+  const calibrated = Math.max(0.0, Math.min(0.98, (base * langFactor * 1.08) - dismissPenalty));
   return Math.round(calibrated * 1000) / 1000;
 }
 
@@ -1607,9 +1740,9 @@ function prioritizeHeroWithTrailer(items) {
 // Discovery — 4-Quellen-Pool (Trending-Blockbuster, Neu-Fenster, Seeds, Katalog)
 // ─────────────────────────────────────────────────────────────────────────
 
-async function fetchTrendingWindow(env) {
+async function fetchTrendingWindow(env, budget = null) {
   const tasks = ['movie', 'tv'].map((mediaType) =>
-    tmdbGet(`trending/${mediaType}/week`, { page: 1 }, env).then((data) =>
+    tmdbGet(`trending/${mediaType}/week`, { page: 1 }, env, budget).then((data) =>
       (data && Array.isArray(data.results) ? data.results : [])
         .map((r) => ({ ...normalizeDiscoverItem(r, mediaType), _isTrending: true }))),
   );
@@ -1617,11 +1750,11 @@ async function fetchTrendingWindow(env) {
   return mergeCandidateLists(...pages);
 }
 
-async function fetchSeedRecommendations(seeds, env) {
+async function fetchSeedRecommendations(seeds, env, budget = null) {
   const tasks = seeds
     .filter((s) => s && s.tmdbId)
     .map((seed) =>
-      tmdbGet(`${seed.type}/${seed.tmdbId}/recommendations`, { page: 1 }, env).then((data) =>
+      tmdbGet(`${seed.type}/${seed.tmdbId}/recommendations`, { page: 1 }, env, budget).then((data) =>
         (data && Array.isArray(data.results) ? data.results : [])
           .slice(0, 12)
           .map((r) => ({
@@ -1672,27 +1805,28 @@ async function fetchWindowPage(mediaType, dateFrom, dateTo, page, voteCountGte, 
       params.with_watch_monetization_types = 'flatrate|free|ads';
     }
   }
-  const data = await tmdbGet(`discover/${mediaType}`, params, env);
+  const data = await tmdbGet(`discover/${mediaType}`, params, env, opts.budget || null);
   if (!data || !Array.isArray(data.results)) return [];
   return data.results.map((r) => normalizeDiscoverItem(r, mediaType));
 }
 
-async function fetchCatalogWindow(topGenreIds, providerIdsStr, env) {
+async function fetchCatalogWindow(topGenreIds, providerIdsStr, env, budget = null) {
   const page = (Math.floor(Date.now() / 86400000) % CATALOG_PAGE_SPAN) + 1;
-  const tasks = ['movie', 'tv'].map((mediaType) =>
-    tmdbGet(`discover/${mediaType}`, {
+  const tasks = ['movie', 'tv'].map((mediaType) => {
+    const mappedGenres = mapGenresForMediaType(topGenreIds, mediaType);
+    return tmdbGet(`discover/${mediaType}`, {
       sort_by: 'popularity.desc',
       'vote_count.gte': CATALOG_MIN_VOTES,
       'vote_average.gte': CATALOG_MIN_RATING,
-      with_genres: topGenreIds.join('|'),
+      with_genres: (mappedGenres.length > 0 ? mappedGenres : topGenreIds).join('|'),
       watch_region: 'DE',
       with_watch_providers: providerIdsStr || ALL_PROVIDER_IDS_STR,
       with_watch_monetization_types: 'flatrate|free|ads',
       page,
-    }, env).then((data) =>
+    }, env, budget).then((data) =>
       (data && Array.isArray(data.results) ? data.results : [])
-        .map((r) => normalizeDiscoverItem(r, mediaType))),
-  );
+        .map((r) => normalizeDiscoverItem(r, mediaType)));
+  });
   const pages = await Promise.all(tasks);
   return mergeCandidateLists(...pages);
 }
@@ -1724,6 +1858,7 @@ function scoreAndFilter(items, taste, watchlistIds, seenState, opts = {}) {
   const relaxVotes = !!opts.relaxVotes;
   const upcoming = !!opts.upcoming;
   const dismissedState = opts.dismissed || {};
+  const dismissedGenres = buildDismissedGenreCounts(dismissedState);
   const today = new Date();
   const todayStr = isoDate(today);
   const scored = [];
@@ -1753,7 +1888,7 @@ function scoreAndFilter(items, taste, watchlistIds, seenState, opts = {}) {
       continue;
     }
 
-    const taste_score = scoreWithTaste(it, taste);
+    const taste_score = scoreWithTaste(it, taste, dismissedGenres);
     if (taste_score < MEDIUM_THRESHOLD) { kills.belowTaste++; continue; }
 
     const popularity = it.popularity || 0;
@@ -1788,9 +1923,12 @@ function scoreAndFilter(items, taste, watchlistIds, seenState, opts = {}) {
 // ─────────────────────────────────────────────────────────────────────────
 
 async function enrichMagazineItems(scored, limit, opts, taste, tasteSample, env, note) {
-  const { requireProviders, reasonPrefix = '', rejectOldPrimaryYear = null, memberProviders = null, maxCalls = MAGAZINE_ENRICH_CAP } = opts || {};
-  const sectionCallCap = Math.min(MAGAZINE_ENRICH_CAP, Math.max(1, maxCalls));
+  const { requireProviders, sectionId = '', reasonPrefix = '', rejectOldPrimaryYear = null, memberProviders = null, maxCalls = MAGAZINE_ENRICH_CAP, budget = null } = opts || {};
+  const sectionCallCap = Math.min(MAGAZINE_ENRICH_CAP, Math.max(0, maxCalls));
   const out = [];
+  const deferred = [];
+  const providerCounts = new Map();
+  const maxPerProvider = sectionId === 'neu' && limit >= 6 ? 3 : limit;
   let detailCalls = 0;
 
   for (const c of scored) {
@@ -1799,9 +1937,8 @@ async function enrichMagazineItems(scored, limit, opts, taste, tasteSample, env,
       note(`Section enrich cap reached (${sectionCallCap}) — stopping`);
       break;
     }
-    if (tmdbCalls >= TMDB_CALL_CEILING) {
-      ceilingHit = true;
-      note(`TMDB call ceiling reached (${TMDB_CALL_CEILING}) — stopping enrichment`);
+    if (budget && !canSpendSubrequest(budget, 'tmdb', 1)) {
+      note(`TMDB call ceiling reached (${budget.tmdbCeiling}) — stopping enrichment`);
       break;
     }
 
@@ -1813,6 +1950,7 @@ async function enrichMagazineItems(scored, limit, opts, taste, tasteSample, env,
         include_video_language: 'de,en,null',
       },
       env,
+      budget,
     );
     if (!data) continue;
 
@@ -1940,7 +2078,7 @@ async function enrichMagazineItems(scored, limit, opts, taste, tasteSample, env,
     const displayTitle = c.title !== 'Unknown' ? c.title : (data.title || data.name || c.title);
     const displayYear = (worldPrimaryDate || c.release_date || '').slice(0, 4);
 
-    out.push({
+    const built = {
       key: c.key,
       tmdb_id: c.tmdb_id,
       type: c.type,
@@ -1952,7 +2090,7 @@ async function enrichMagazineItems(scored, limit, opts, taste, tasteSample, env,
       rating: Math.round(detailRating * 10) / 10,
       vote_count: detailVotes,
       taste_score: finalTaste,
-      match_pct: Math.max(70, Math.min(98, Math.round(finalTaste * 100))),
+      match_pct: Math.max(40, Math.min(98, Math.round(finalTaste * 100))),
       genres: genreNames,
       genre_ids: c.genre_ids,
       providers: providerNames,
@@ -1975,7 +2113,18 @@ async function enrichMagazineItems(scored, limit, opts, taste, tasteSample, env,
       backdrop_path: data.backdrop_path || c.backdrop_path,
       reason: (reasonPrefix || '') + buildReason(c, taste, castList, director, providerNames[0]),
       fan_of: fanOf,
-    });
+    };
+    const primaryProv = orderedSvcIds[0] || '';
+    const provCnt = primaryProv ? (providerCounts.get(primaryProv) || 0) : 0;
+    if (primaryProv && provCnt >= maxPerProvider) {
+      deferred.push(built);
+    } else {
+      if (primaryProv) providerCounts.set(primaryProv, provCnt + 1);
+      out.push(built);
+    }
+  }
+  while (out.length < limit && deferred.length > 0) {
+    out.push(deferred.shift());
   }
   return out;
 }
@@ -1990,8 +2139,8 @@ function buildReason(c, taste, castList, director, topProviderName) {
   }
 
   const matchedGenres = (c.genre_ids || [])
-    .filter((gid) => (taste.genres[gid] || 0) >= 0.35)
-    .sort((a, b) => (taste.genres[b] || 0) - (taste.genres[a] || 0))
+    .filter((gid) => genreWeightFromTaste(taste.genres, gid) >= 0.35)
+    .sort((a, b) => genreWeightFromTaste(taste.genres, b) - genreWeightFromTaste(taste.genres, a))
     .slice(0, 2)
     .map((gid) => GENRE_MAP[gid])
     .filter(Boolean);
@@ -2308,12 +2457,12 @@ async function fetchTextTimeout(url, timeoutMs = LIVE_TV_FETCH_TIMEOUT_MS) {
   }
 }
 
-async function enrichLiveHighlights(candidates, env) {
+async function enrichLiveHighlights(candidates, env, budget = null) {
   if (!env.TMDB_API_KEY || !Array.isArray(candidates) || candidates.length === 0) return;
   const seenTitles = new Set();
   let enriched = 0;
   for (const item of candidates) {
-    if (enriched >= LIVE_TV_TMDB_MAX || tmdbCalls >= TMDB_CALL_CEILING) break;
+    if (enriched >= LIVE_TV_TMDB_MAX || (budget && !canSpendSubrequest(budget, 'tmdb', 1))) break;
     if (!item || !item.title || item.slot === 'sport') continue;
     if (LIVE_TV_NON_TMDB_RE.test(item.title)) continue;
     const normTitle = item.title.replace(/\s*\([^)]*\)\s*$/g, '').trim();
@@ -2322,7 +2471,7 @@ async function enrichLiveHighlights(candidates, env) {
     seenTitles.add(key);
 
     enriched++;
-    const data = await tmdbGet('search/multi', { query: normTitle, page: 1, include_adult: false }, env);
+    const data = await tmdbGet('search/multi', { query: normTitle, page: 1, include_adult: false }, env, budget);
     const hit = data && Array.isArray(data.results)
       ? data.results.find((r) => (r.media_type === 'movie' || r.media_type === 'tv') && (r.backdrop_path || r.poster_path))
       : null;
@@ -2353,16 +2502,12 @@ function dedupeLiveItems(list) {
   return out;
 }
 
-async function handleLiveTv(env, url) {
-  tmdbCalls = 0;
-  kvCalls = 0;
-  ceilingHit = false;
-
+async function handleLiveTv(env, url, budget = createBudget(LIVE_TV_TMDB_MAX, FREE_TIER_SUBREQUEST_LIMIT)) {
   const nowMs = Date.now();
   const force = url.searchParams.get('force') === '1';
   let cached = null;
   try {
-    cached = await kvGet(env, LIVE_TV_KV_KEY, 'json');
+    cached = await kvGet(env, LIVE_TV_KV_KEY, 'json', budget);
   } catch {
     cached = null;
   }
@@ -2437,7 +2582,7 @@ async function handleLiveTv(env, url) {
 
   // Enrich only rare non-sport Free-TV movies/series via TMDB (strictly <= 4 calls)
   const enrichTargets = [...primetimeMerged, ...nowMerged];
-  await enrichLiveHighlights(enrichTargets, env);
+  await enrichLiveHighlights(enrichTargets, env, budget);
 
   // Curated mixed spotlight across Sat, Sky (RTL) & Joyn
   const spotlight = dedupeLiveItems([
@@ -2464,7 +2609,7 @@ async function handleLiveTv(env, url) {
 
   if (hasAny) {
     try {
-      await kvPut(env, LIVE_TV_KV_KEY, JSON.stringify(payload));
+      await kvPut(env, LIVE_TV_KV_KEY, JSON.stringify(payload), budget);
     } catch {
       // non-fatal cache write failure
     }
