@@ -75,8 +75,8 @@ function loadDrop423Context({ desktop = false } = {}) {
         return makeEl('', 'button');
       },
       querySelectorAll(sel) {
-        if (sel === '.card, .count-badge') {
-          return el.children.filter((c) => c.classList.contains('card') || c.classList.contains('count-badge'));
+        if (sel.includes('.card') && sel.includes('.count-badge')) {
+          return el.children.filter((c) => c.classList.contains('card') || c.classList.contains('count-badge') || c.classList.contains('watchlist-empty-filtered'));
         }
         return [];
       },
@@ -151,7 +151,7 @@ function loadDrop423Context({ desktop = false } = {}) {
 }
 
 test('Mobbin #423: HTML, CSS und SW enthalten W14-Inspektor, <dialog>, /-Suche, W16-Fokus-Karte, v22 und 48px-Touchziele', () => {
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v27';/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v28';/);
   assert.match(HTML_SRC, /<dialog\s+class="detail-dialog"\s+id="detailModal"\s+closedby="any"/);
   assert.doesNotMatch(HTML_SRC, /<dialog[^>]*role="dialog"/);
   assert.match(HTML_SRC, /id="detailInspector"/);

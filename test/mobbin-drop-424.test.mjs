@@ -116,8 +116,8 @@ function loadDrop424Context({ desktop = false } = {}) {
             return b;
           });
         }
-        if (sel === '.card, .count-badge') {
-          return el.children.filter((c) => c.classList.contains('card') || c.classList.contains('count-badge'));
+        if (sel.includes('.card') && sel.includes('.count-badge')) {
+          return el.children.filter((c) => c.classList.contains('card') || c.classList.contains('count-badge') || c.classList.contains('watchlist-empty-filtered'));
         }
         return [];
       },
@@ -191,7 +191,7 @@ function loadDrop424Context({ desktop = false } = {}) {
 }
 
 test('Mobbin #424: HTML und CSS enthalten M13 2-Pane-<dialog>, M14 Mini-Bar und M11 Kontext-Rahmen ohne rohe env()-Streufunde', () => {
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v27';/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v28';/);
   assert.match(HTML_SRC, /<dialog\s+class="filter-dialog"\s+id="filterModal"\s+closedby="any"/);
   assert.doesNotMatch(HTML_SRC, /<dialog[^>]*id="filterModal"[^>]*role="dialog"/);
   assert.match(HTML_SRC, /id="filterFacetRail"/);

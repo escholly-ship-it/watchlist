@@ -510,7 +510,7 @@ async function init() {
 function updateSyncKeyUi() {
   if ($btnSyncKey) {
     $btnSyncKey.classList.toggle('has-key', SYNC_ENABLED);
-    $btnSyncKey.title = SYNC_ENABLED ? 'Sync-Key aktiv (klicken zum Anzeigen/Ändern)' : 'Kein Sync-Key gesetzt — hier eingeben';
+    $btnSyncKey.title = SYNC_ENABLED ? 'Listen-Link aktiv (klicken zum Verwalten)' : 'Noch keine Liste verbunden — Link einfügen';
   }
   if ($btnEmptySyncKey) {
     $btnEmptySyncKey.classList.toggle('hidden', SYNC_ENABLED);
@@ -523,10 +523,22 @@ function updateSyncKeyUi() {
   }
 }
 
+function setSyncGenConfirmOpen(open) {
+  const $box = document.getElementById('syncGenConfirmBox');
+  const $gen = document.getElementById('btnSyncGenerate');
+  if ($box) $box.classList.toggle('hidden', !open);
+  if ($gen) $gen.classList.toggle('hidden', open);
+  if (open) {
+    const $cancel = document.getElementById('btnSyncGenCancel');
+    if ($cancel && typeof $cancel.focus === 'function') $cancel.focus();
+  }
+}
+
 function openSyncModal() {
   if (!$syncModal) return;
   $syncKeyInput.value = SYNC_KEY || '';
   $syncKeyError.classList.add('hidden');
+  setSyncGenConfirmOpen(false);
   updateSyncKeyUi();
   $syncModal.classList.add('open');
   resetOverlayScroll($syncModal);
@@ -535,11 +547,39 @@ function openSyncModal() {
 
 function closeSyncModal() {
   if (!$syncModal) return;
+  setSyncGenConfirmOpen(false);
   $syncModal.classList.remove('open');
   closeOverlay($syncModal);
 }
 
-async function applySyncKey(rawInput) {
+function restorePreviousSyncList(snapshot) {
+  if (!snapshot || !snapshot.key) return;
+  SYNC_KEY = snapshot.key;
+  SYNC_ENABLED = true;
+  items = Array.isArray(snapshot.items) ? snapshot.items : [];
+  deletedItems = Array.isArray(snapshot.deletedItems) ? snapshot.deletedItems : [];
+  magazine = snapshot.magazine || null;
+  activeMagProvider = snapshot.activeMagProvider || 'all';
+  lsSet('watchlist_sync_key', SYNC_KEY);
+  if (snapshot.unsent != null) lsSet(UNSENT_KEY, snapshot.unsent);
+  else lsRemove(UNSENT_KEY);
+  saveItemsLocal();
+
+  const params = new URLSearchParams(window.location.search);
+  params.set('key', SYNC_KEY);
+  window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
+
+  syncProblem = null;
+  firstSyncPending = false;
+  renderSyncBanner();
+  updateSyncKeyUi();
+  renderFilterBar();
+  renderWatchlist();
+  renderMagazinePill();
+  showAutoAddToast('✓ Zurück zur alten Liste', 'success');
+}
+
+async function applySyncKey(rawInput, opts = {}) {
   const parsed = parseInputSyncKey(rawInput);
   if (!parsed || parsed.length < 32) {
     $syncKeyError.classList.remove('hidden');
@@ -549,7 +589,18 @@ async function applySyncKey(rawInput) {
   // WL-33: Wechsel auf einen anderen Schluessel — die lokale Liste gehoert
   // zum alten Schluessel und liegt dort; sie darf nicht in die neue Liste
   // hineingemischt werden (wie bisher: Server-Stand des neuen Schluessels).
-  if (SYNC_KEY && SYNC_KEY !== parsed) {
+  const switching = Boolean(SYNC_KEY && SYNC_KEY !== parsed);
+  const prevSnapshot = switching
+    ? {
+        key: SYNC_KEY,
+        items: items.map((it) => ({ ...it })),
+        deletedItems: [...deletedItems],
+        magazine,
+        activeMagProvider,
+        unsent: lsGet(UNSENT_KEY),
+      }
+    : null;
+  if (switching) {
     items = [];
     deletedItems = [];
     magazine = null;
@@ -571,16 +622,27 @@ async function applySyncKey(rawInput) {
   renderSyncBanner();
   firstSyncPending = items.length === 0;
   renderWatchlist();
-  showAutoAddToast('Synchronisiere Watchlist…', 'loading');
+  showAutoAddToast(opts.fromGenerate ? 'Neue leere Liste wird angelegt…' : 'Liste wird geladen…', 'loading');
+
+  if (prevSnapshot) {
+    const undoMsg = opts.fromGenerate
+      ? 'Neue leere Liste aktiv.'
+      : 'Zu einer anderen Liste gewechselt.';
+    showUndoBar(undoMsg, () => restorePreviousSyncList(prevSnapshot), {
+      buttonLabel: 'Zurück zur alten Liste',
+      durationMs: 12000,
+      wrap: true,
+    });
+  }
 
   const pulled = await pullFromServer();
   if (pulled) {
     await resolveVorgemerkt();
     await fetchMagazine();
     renderMagazinePill();
-    showAutoAddToast(`✓ Watchlist geladen (${items.length} Titel)`, 'success');
+    showAutoAddToast(`✓ Liste geladen (${items.length} Titel)`, 'success');
   } else {
-    showAutoAddToast('Sync fehlgeschlagen — bitte Key prüfen', 'error');
+    showAutoAddToast('Die Liste ließ sich nicht laden. Stimmt der Link?', 'error');
   }
 }
 
@@ -747,11 +809,11 @@ function hideUndoBar() {
   if (bar) bar.remove();
 }
 
-function showUndoBar(message, onUndo) {
+function showUndoBar(message, onUndo, options = {}) {
   hideUndoBar();
   const bar = document.createElement('div');
   bar.id = 'undoBar';
-  bar.className = 'undo-bar';
+  bar.className = options.wrap ? 'undo-bar undo-bar--wrap' : 'undo-bar';
   bar.setAttribute('role', 'status');
   bar.setAttribute('aria-live', 'polite');
   const text = document.createElement('span');
@@ -760,7 +822,7 @@ function showUndoBar(message, onUndo) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'undo-bar-btn';
-  btn.textContent = 'Rückgängig';
+  btn.textContent = options.buttonLabel || 'Rückgängig';
   btn.addEventListener('click', () => {
     hideUndoBar();
     onUndo();
@@ -773,7 +835,8 @@ function showUndoBar(message, onUndo) {
   closeBtn.addEventListener('click', hideUndoBar);
   bar.append(text, btn, closeBtn);
   document.body.appendChild(bar);
-  undoBarTimer = setTimeout(hideUndoBar, UNDO_BAR_MS);
+  const ms = Number(options.durationMs) > 0 ? Number(options.durationMs) : UNDO_BAR_MS;
+  undoBarTimer = setTimeout(hideUndoBar, ms);
 }
 
 function cleanAutoAddParams() {
@@ -974,8 +1037,8 @@ function renderSyncBanner() {
   const show = !!syncProblem && SYNC_ENABLED && navigator.onLine !== false;
   if (show) {
     const auth = syncProblem === 'auth';
-    document.getElementById('syncBannerText').textContent = auth ? 'Schlüssel nicht freigeschaltet' : 'Nicht synchron';
-    document.getElementById('syncBannerBtn').textContent = auth ? 'Schlüssel prüfen' : 'Erneut versuchen';
+    document.getElementById('syncBannerText').textContent = auth ? 'Schlüssel nicht aktiv' : 'Nicht synchron';
+    document.getElementById('syncBannerBtn').textContent = auth ? 'Link prüfen' : 'Erneut versuchen';
     el.classList.toggle('auth', auth);
   }
   el.classList.toggle('hidden', !show);
@@ -1890,7 +1953,7 @@ function resetAllFilters() {
 // ---- Render: Watchlist ----
 function renderWatchlist() {
   // WL-23 Raeum-Vertrag: BEIDE Card-Ziele raeumen, sonst stapeln Re-Renders.
-  $watchlist.querySelectorAll('.card, .count-badge').forEach(el => el.remove());
+  $watchlist.querySelectorAll('.card, .count-badge, .watchlist-empty-filtered').forEach(el => el.remove());
   $seenGrid.querySelectorAll('.card').forEach(el => el.remove());
 
   const filtered = getFilteredWatchlistItems();
@@ -1917,10 +1980,46 @@ function renderWatchlist() {
     $emptyState.classList.add('hidden');
 
     if (filtered.length === 0) {
-      const badge = document.createElement('div');
-      badge.className = 'count-badge';
-      badge.textContent = 'Keine Ergebnisse für diesen Filter';
-      $watchlist.appendChild(badge);
+      const searchTerm = quickSearchQuery.trim();
+      const hasOtherFilters = activeFilter !== 'all'
+        || Boolean(activeService)
+        || activeListOccasion !== 'all'
+        || activeGenre !== 'all'
+        || activeRuntime !== 'all'
+        || activeMood !== 'all';
+      const box = document.createElement('div');
+      box.className = 'watchlist-empty-filtered';
+      const msg = document.createElement('p');
+      msg.className = 'watchlist-empty-msg';
+      const actions = document.createElement('div');
+      actions.className = 'watchlist-empty-actions';
+      if (searchTerm) {
+        msg.textContent = `„${searchTerm}“ steht nicht auf eurer Liste.`;
+        const addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        addBtn.className = 'btn-empty-action btn-empty-action-primary';
+        addBtn.textContent = `„${searchTerm}“ suchen und hinzufügen`;
+        addBtn.addEventListener('click', () => openAddModal(searchTerm));
+        actions.appendChild(addBtn);
+        if (hasOtherFilters) {
+          const resetBtn = document.createElement('button');
+          resetBtn.type = 'button';
+          resetBtn.className = 'btn-empty-action';
+          resetBtn.textContent = 'Filter zurücksetzen';
+          resetBtn.addEventListener('click', resetAllFilters);
+          actions.appendChild(resetBtn);
+        }
+      } else {
+        msg.textContent = 'Kein Titel passt zu diesen Filtern.';
+        const resetBtn = document.createElement('button');
+        resetBtn.type = 'button';
+        resetBtn.className = 'btn-empty-action btn-empty-action-primary';
+        resetBtn.textContent = 'Filter zurücksetzen';
+        resetBtn.addEventListener('click', resetAllFilters);
+        actions.appendChild(resetBtn);
+      }
+      box.append(msg, actions);
+      $watchlist.appendChild(box);
     } else {
       const badge = document.createElement('div');
       badge.className = 'count-badge';
@@ -1928,13 +2027,18 @@ function renderWatchlist() {
       // Filter irrefuehrend (es zeigte die gefilterte Teilmenge). Typ UND Service
       // koennen gleichzeitig aktiv sein (Service-Klick setzt activeFilter nicht
       // zurueck) -> beide Dimensionen kombiniert nennen.
-      const typeLabel = activeFilter === 'movie' ? 'Filme' : activeFilter === 'tv' ? 'Serien' : '';
+      const count = filtered.length;
+      const typeLabel = activeFilter === 'movie'
+        ? (count === 1 ? 'Film' : 'Filme')
+        : activeFilter === 'tv'
+          ? (count === 1 ? 'Serie' : 'Serien')
+          : '';
       const typePrefix = typeLabel ? `${typeLabel} ` : '';
       let scope;
       if (activeService === '__vorgemerkt__') scope = `${typePrefix}vorgemerkt`;
       else if (activeService) scope = `${typePrefix}bei ${SERVICES.find(s => s.id === activeService)?.name || 'Dienst'}`;
       else scope = typeLabel || 'Titel';
-      badge.textContent = `${open.length} offen · ${filtered.length} ${scope}`;
+      badge.textContent = `${open.length} offen · ${count} ${scope}`;
       $watchlist.appendChild(badge);
 
       // WL-23 Leerlauf-Vertrag: alles Gefilterte ist gesehen -> sagen, wo es liegt,
@@ -2623,7 +2727,27 @@ async function selectResult(result) {
   renderServiceGrid({});
   $btnSave.disabled = true;
 
+  // WL-4: Fokus auf den ersten Dienst setzen (Tastatur / Fernbedienung)
+  setTimeout(() => {
+    if (selectedTmdb !== result) return;
+    const firstBtn = $serviceGrid.querySelector('.service-btn');
+    if (firstBtn && typeof firstBtn.focus === 'function') firstBtn.focus();
+  }, 0);
+
   runAvailabilityCheck(result);
+}
+
+// WL-4: Aus Schritt 2 zurück zu den Suchtreffern, ohne die Suche zu verlieren
+function returnToAddSearch() {
+  selectedTmdb = null;
+  selectedService = null;
+  availableServices = [];
+  const availEl = document.getElementById('availabilityInfo');
+  if (availEl) availEl.remove();
+  $serviceSelect.classList.add('hidden');
+  document.querySelector('.search-wrapper').classList.remove('hidden');
+  $searchResults.classList.remove('hidden');
+  if ($searchInput && typeof $searchInput.focus === 'function') $searchInput.focus();
 }
 
 // WL-39 Design A: Ausfall der Prüfung ≠ „keine Verfügbarkeit". Das Raster bleibt
@@ -3224,10 +3348,7 @@ function bindEvents() {
     if (skyCta) {
       const title = skyCta.getAttribute('data-sky-copy') || '';
       if (title) copyTextToClipboard(title);
-      showAutoAddToast(
-        title ? `„${title}" kopiert — in Sky Go einfügen (⌘V)` : 'Sky Go wird geöffnet…',
-        'info',
-      );
+      showAutoAddToast(skyCopyToastMessage(title), 'info');
     }
   };
 
@@ -3386,6 +3507,8 @@ function bindEvents() {
   });
 
   $btnSave.addEventListener('click', addItem);
+  const $btnAddBack = document.getElementById('btnAddBack');
+  if ($btnAddBack) $btnAddBack.addEventListener('click', returnToAddSearch);
 
   // ---- WL-23 + #424 M13: Kompakt-Kopf, 2-Pane <dialog> Sheet, Overlay, Gesehen ----
   const bindDialogLightDismiss = (dlg, closeFn) => {
@@ -3546,10 +3669,7 @@ function bindEvents() {
     if (skyCta) {
       const title = skyCta.getAttribute('data-sky-copy') || '';
       if (title) copyTextToClipboard(title);
-      showAutoAddToast(
-        title ? `„${title}" kopiert — in Sky Go einfügen (⌘V)` : 'Sky Go wird geöffnet…',
-        'info',
-      );
+      showAutoAddToast(skyCopyToastMessage(title), 'info');
     }
   });
   const $trailerClose = document.getElementById('trailerModalClose');
@@ -3578,10 +3698,7 @@ function bindEvents() {
       if (skyCta) {
         const title = skyCta.getAttribute('data-sky-copy') || '';
         if (title) copyTextToClipboard(title);
-        showAutoAddToast(
-          title ? `„${title}" kopiert — in Sky Go einfügen (⌘V)` : 'Sky Go wird geöffnet…',
-          'info',
-        );
+        showAutoAddToast(skyCopyToastMessage(title), 'info');
         return;
       }
       const actBtn = e.target.closest('[data-live-act][data-live-id]');
@@ -3663,8 +3780,41 @@ function bindEvents() {
   const $btnSyncGen = document.getElementById('btnSyncGenerate');
   if ($btnSyncGen) {
     $btnSyncGen.addEventListener('click', () => {
-      $syncKeyInput.value = generateRandomSyncKey();
       $syncKeyError.classList.add('hidden');
+      if (!SYNC_KEY) {
+        $syncKeyInput.value = generateRandomSyncKey();
+        if ($btnSyncSave && typeof $btnSyncSave.focus === 'function') $btnSyncSave.focus();
+        return;
+      }
+      setSyncGenConfirmOpen(true);
+    });
+  }
+  const $btnSyncGenCopyOld = document.getElementById('btnSyncGenCopyOld');
+  if ($btnSyncGenCopyOld) {
+    $btnSyncGenCopyOld.addEventListener('click', async () => {
+      if (!SYNC_KEY) return;
+      const oldUrl = `${window.location.origin}${window.location.pathname}?key=${encodeURIComponent(SYNC_KEY)}`;
+      try {
+        await navigator.clipboard.writeText(oldUrl);
+        showCopyConfirmPill('Listen-Link kopiert');
+      } catch (_) {
+        $syncKeyInput.value = oldUrl;
+        $syncKeyInput.select();
+      }
+    });
+  }
+  const $btnSyncGenCancel = document.getElementById('btnSyncGenCancel');
+  if ($btnSyncGenCancel) {
+    $btnSyncGenCancel.addEventListener('click', () => {
+      setSyncGenConfirmOpen(false);
+      if ($btnSyncGen && typeof $btnSyncGen.focus === 'function') $btnSyncGen.focus();
+    });
+  }
+  const $btnSyncGenConfirm = document.getElementById('btnSyncGenConfirm');
+  if ($btnSyncGenConfirm) {
+    $btnSyncGenConfirm.addEventListener('click', () => {
+      setSyncGenConfirmOpen(false);
+      applySyncKey(generateRandomSyncKey(), { fromGenerate: true });
     });
   }
   if ($btnSyncShare) {
@@ -3674,7 +3824,7 @@ function bindEvents() {
       const shareUrl = `${window.location.origin}${window.location.pathname}?key=${encodeURIComponent(key)}`;
       const shareData = {
         title: 'Watchlist — Streaming-Watchlist',
-        text: 'Hier ist der persönliche Sync-Link zu unserer Watchlist:',
+        text: 'Hier ist der Listen-Link zu unserer Watchlist:',
         url: shareUrl,
       };
       if (navigator.share) {
@@ -3698,7 +3848,7 @@ function bindEvents() {
       const shareUrl = `${window.location.origin}${window.location.pathname}?key=${encodeURIComponent(key)}`;
       try {
         await navigator.clipboard.writeText(shareUrl);
-        showCopyConfirmPill('Link in Zwischenablage kopiert');
+        showCopyConfirmPill('Listen-Link kopiert');
       } catch (_) {
         $syncKeyInput.value = shareUrl;
         $syncKeyInput.select();
@@ -3738,7 +3888,16 @@ function bindEvents() {
       else if ($pinModal.classList.contains('open')) closePinSheet();
       else if ($detailModal.classList.contains('open')) closeDetailModal();
       else if ($addModal.classList.contains('open')) closeAddModal();
-      else if ($syncModal && $syncModal.classList.contains('open')) closeSyncModal();
+      else if ($syncModal && $syncModal.classList.contains('open')) {
+        const $confirmBox = document.getElementById('syncGenConfirmBox');
+        if ($confirmBox && !$confirmBox.classList.contains('hidden')) {
+          setSyncGenConfirmOpen(false);
+          const $gen = document.getElementById('btnSyncGenerate');
+          if ($gen && typeof $gen.focus === 'function') $gen.focus();
+        } else {
+          closeSyncModal();
+        }
+      }
       else if (inspectedItemId) closeDesktopInspector();
     }
   });
@@ -4195,7 +4354,7 @@ function handleLivePrimaryAction(item) {
   if (target.url === 'skygo://') {
     const copyVal = target.skyCopyTitle || 'RTL';
     copyTextToClipboard(copyVal);
-    showAutoAddToast(`„${copyVal}" kopiert — in Sky Go einfügen (⌘V)`, 'info');
+    showAutoAddToast(skyCopyToastMessage(copyVal), 'info');
     window.open('skygo://', '_self');
     return;
   }
@@ -5445,6 +5604,14 @@ function isMacDesktop() {
   if ((nav.maxTouchPoints || 0) > 1) return false;
   const platform = nav.userAgentData?.platform || nav.platform || '';
   return /mac/i.test(platform) || /macintosh|mac os x/i.test(ua);
+}
+
+// WL-6: Tastenkürzel (⌘V) nur am Mac anzeigen
+function skyCopyToastMessage(title) {
+  if (!title) return 'Sky Go wird geöffnet…';
+  return isMacDesktop()
+    ? `„${title}" kopiert — in Sky Go einfügen (⌘V)`
+    : `„${title}" kopiert. In Sky Go ins Suchfeld einfügen.`;
 }
 
 function copyTextToClipboard(text) {
