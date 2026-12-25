@@ -126,15 +126,16 @@ function generateRandomSyncKey() {
 // die Erkennung fasst WOW=30 + Sky Go=29 weiter unter 'sky' zusammen).
 // WL-28 (2026-09-28): IDs neu gemessen (/watch/providers, watch_region=DE):
 // Sky nur noch Sky Go 29 (WOW 30 zaehlt nicht, Customer hat Sky Go); ARTE 234,
-// 3sat 2211, KiKA 2081 neu als freie Mediatheken (free: true); ungemessene
-// Alt-IDs 119/384/536 und SkyShowtime 1773 raus. Spiegel der Worker-Liste
-// AVAILABILITY_SERVICES — dort wird entschieden, hier nur angezeigt.
+// 3sat 2211, KiKA 2081 neu als freie Mediatheken (free: true); Prime behaelt
+// den Legacy-Alias 119 synchron zu worker/src/index.js (AVAILABILITY_SERVICES);
+// SkyShowtime 1773 und ungemessene Alt-IDs 384/536 bleiben raus. Spiegel der
+// Worker-Liste AVAILABILITY_SERVICES — dort wird entschieden, hier nur angezeigt.
 // RTL: [2750] ist die heutige RTL+-ID (Gratis-Stufe traegt dieselbe ID via
 // ads-Merge); die frueheren 298/1771 sind stale — 1771 gehoert heute Takflix
 // (Falsch-Positiv-Risiko). Amazon-Channel-Varianten bewusst nicht gemappt.
 const SERVICES = [
   { id: 'netflix',   name: 'Netflix',     color: '#e50914', tmdbIds: [8, 1796],     logo: '/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg' },
-  { id: 'prime',     name: 'Prime Video', color: '#00a8e1', tmdbIds: [9, 2100],     logo: '/pvske1MyAoymrs5bguRfVqYiM9a.jpg' },
+  { id: 'prime',     name: 'Prime Video', color: '#00a8e1', tmdbIds: [9, 119, 2100], logo: '/pvske1MyAoymrs5bguRfVqYiM9a.jpg' },
   { id: 'disney',    name: 'Disney+',     color: '#113ccf', tmdbIds: [337],         logo: '/97yvRBw1GzX7fXprcF80er19ot.jpg' },
   { id: 'apple',     name: 'Apple TV+',   color: '#555',    tmdbIds: [350],         logo: '/mcbz1LgtErU9p4UdbZ0rG6RTWHX.jpg' },
   { id: 'sky',       name: 'Sky',         color: '#002f5f', tmdbIds: [29],          logo: '/vDdk3LyjWkYlfCtkrhkjFKFK1Hg.jpg' },
@@ -446,6 +447,7 @@ const $btnSave = document.getElementById('btnSave');
 let lastFocused = null;
 const _trapHandlers = new WeakMap(); // overlayEl -> keydown handler (for clean removal)
 const _overlayFocusMap = new WeakMap(); // overlayEl -> opener element
+const _overlayFocusTimers = new WeakMap(); // overlayEl -> setTimeout handle
 
 function resetOverlayScroll(overlayEl) {
   if (!overlayEl) return;
@@ -460,12 +462,23 @@ function resetOverlayScroll(overlayEl) {
 function openOverlay(overlayEl, focusTarget){
   const opener = document.activeElement;
   lastFocused = opener;
-  if (overlayEl) _overlayFocusMap.set(overlayEl, opener);
+  if (overlayEl) {
+    _overlayFocusMap.set(overlayEl, opener);
+    const prevTimer = _overlayFocusTimers.get(overlayEl);
+    if (prevTimer) clearTimeout(prevTimer);
+  }
   setBackgroundInert(true);
   const handler = (e) => trapTab(e, overlayEl);
   _trapHandlers.set(overlayEl, handler);
   overlayEl.addEventListener('keydown', handler);
-  if(focusTarget) setTimeout(() => { try { focusTarget(); } catch(_){} }, 0);
+  if(focusTarget) {
+    const timer = setTimeout(() => {
+      if (overlayEl) _overlayFocusTimers.delete(overlayEl);
+      if (overlayEl && overlayEl.classList && !overlayEl.classList.contains('open')) return;
+      try { focusTarget(); } catch(_){}
+    }, 0);
+    if (overlayEl) _overlayFocusTimers.set(overlayEl, timer);
+  }
 }
 
 // Overlay schliessen: inert weg, Trap-Listener entfernen, Fokus zuruecksetzen.
@@ -473,6 +486,13 @@ function openOverlay(overlayEl, focusTarget){
 // sonst reisst die Rueckgabe den Fokus in das gerade geschlossene Overlay.
 function closeOverlay(overlayEl, restoreFocus = true){
   setBackgroundInert(false);
+  if (overlayEl) {
+    const timer = _overlayFocusTimers.get(overlayEl);
+    if (timer) {
+      clearTimeout(timer);
+      _overlayFocusTimers.delete(overlayEl);
+    }
+  }
   const handler = _trapHandlers.get(overlayEl);
   if(handler){ overlayEl.removeEventListener('keydown', handler); _trapHandlers.delete(overlayEl); }
   const opener = (overlayEl && _overlayFocusMap.get(overlayEl)) || lastFocused;
@@ -482,7 +502,7 @@ function closeOverlay(overlayEl, restoreFocus = true){
 }
 
 function setBackgroundInert(on){
-  document.querySelectorAll('#app > header, #app > #pillRow, #app > #discoverView, #app > #liveView, #app > #tonightFocusSection, #app > #weekStripSection, #app > #shortlistSection, #app > #listWorkspace, #app > #watchlist, #app > #seenSection, #app > #miniActiveBar, #app > #scrollTopBtn, #app > #mobileJumpPill, #app > #mobileBottomDock').forEach(el => { if(on) el.setAttribute('inert',''); else el.removeAttribute('inert'); });
+  document.querySelectorAll('#app > header, #app > #sharedLinkBanner, #app > #pillRow, #app > #discoverView, #app > #liveView, #app > #tonightFocusSection, #app > #weekStripSection, #app > #shortlistSection, #app > #listWorkspace, #app > #watchlist, #app > #seenSection, #app > #miniActiveBar, #app > #scrollTopBtn, #app > #mobileJumpPill, #app > #mobileBottomDock').forEach(el => { if(on) el.setAttribute('inert',''); else el.removeAttribute('inert'); });
 }
 
 function focusables(root){
@@ -514,11 +534,12 @@ async function init() {
   const magazineReady = fetchMagazine();
   const liveTvReady = fetchLiveTv();
   // Fremden Listen-Link (?key=/#sync=) und ?add= sofort abfragen, nicht erst nach Netzwerk-Pull
+  const autoAdd = getAutoAddParams();
   if (pendingSharedSyncKey) {
     promptSharedKeySwitch(pendingSharedSyncKey);
-  }
-  const autoAdd = getAutoAddParams();
-  if (autoAdd.tmdbId && autoAdd.mediaType) {
+    // Kombinierte URL ?key=B&add=...: #sharedLinkBanner nicht ueberschreiben; ?add= bleibt sauber entfernt.
+    if (autoAdd.tmdbId && autoAdd.mediaType) cleanAutoAddParams();
+  } else if (autoAdd.tmdbId && autoAdd.mediaType) {
     promptAutoAddConfirm(autoAdd.tmdbId, autoAdd.mediaType);
   }
   // Sync from server (non-blocking)
@@ -705,7 +726,7 @@ function getAutoAddParams() {
   const add = params.get('add');
   const type = params.get('type');
   return {
-    tmdbId: add ? parseInt(add) : null,
+    tmdbId: add ? parseInt(add, 10) : null,
     mediaType: type || null,
   };
 }
@@ -896,8 +917,12 @@ function cleanUrlSyncKeyParams() {
   if (typeof window === 'undefined' || !window.history || !window.location) return;
   const params = new URLSearchParams(window.location.search);
   params.delete('key');
-  const hash = (window.location.hash || '').replace(/(^#|&)sync=[^&]+/g, '');
-  const cleanHash = hash === '#' ? '' : hash;
+  const rawHash = window.location.hash || '';
+  let cleanHash = '';
+  if (rawHash.startsWith('#')) {
+    const keptParts = rawHash.slice(1).split('&').filter((part) => part && !/^sync=/.test(part));
+    cleanHash = keptParts.length > 0 ? `#${keptParts.join('&')}` : '';
+  }
   const nextQuery = params.toString();
   const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${cleanHash}`;
   window.history.replaceState({}, '', nextUrl);
@@ -910,6 +935,7 @@ function getOrCreateSharedLinkBanner() {
   banner.id = 'sharedLinkBanner';
   banner.className = 'shared-link-banner hidden';
   banner.setAttribute('role', 'alertdialog');
+  banner.setAttribute('aria-label', 'Link-Hinweis');
   banner.setAttribute('aria-live', 'assertive');
   const header = document.querySelector && document.querySelector('.header');
   if (header && header.parentNode && typeof header.parentNode.insertBefore === 'function') {
@@ -934,6 +960,7 @@ function promptSharedKeySwitch(newKey) {
   }
   const banner = getOrCreateSharedLinkBanner();
   while (banner.firstChild) banner.removeChild(banner.firstChild);
+  banner.setAttribute('aria-label', 'Geteilter Listen-Link');
   banner.classList.remove('hidden');
 
   const msg = document.createElement('p');
@@ -970,9 +997,14 @@ function promptSharedKeySwitch(newKey) {
 
 function promptAutoAddConfirm(tmdbId, mediaType) {
   cleanAutoAddParams();
-  if (!SYNC_ENABLED || !tmdbId || (mediaType !== 'movie' && mediaType !== 'tv')) return;
+  if (!tmdbId || (mediaType !== 'movie' && mediaType !== 'tv')) return;
+  if (!SYNC_ENABLED) {
+    showAutoAddToast('Verbinde zuerst eine Liste, um Titel aus einem Link hinzuzufügen.', 'info');
+    return;
+  }
   const banner = getOrCreateSharedLinkBanner();
   while (banner.firstChild) banner.removeChild(banner.firstChild);
+  banner.setAttribute('aria-label', 'Titel hinzufügen bestätigen');
   banner.classList.remove('hidden');
 
   const msg = document.createElement('p');
@@ -2129,7 +2161,7 @@ function updateFilterSheetUi() {
   if ($filterResetBtn) $filterResetBtn.classList.toggle('hidden', !hasAnyFilter);
   if ($btnFilterMob) {
     $btnFilterMob.textContent = totalActiveCount > 0 ? `Filter (${totalActiveCount})` : 'Filter';
-    $btnFilterMob.setAttribute('aria-label', totalActiveCount > 0 ? `Filter öffnen (${totalActiveCount} aktiv)` : 'Filter öffnen');
+    $btnFilterMob.setAttribute('aria-label', totalActiveCount > 0 ? `Filter (${totalActiveCount}) öffnen` : 'Filter öffnen');
     $btnFilterMob.classList.toggle('is-filtered', totalActiveCount > 0);
   }
 
@@ -3421,6 +3453,7 @@ function pinChipHtml(s, current) {
 
 function openPinSheet(item) {
   pinItem = item;
+  const prevFocus = ($detailModal && _overlayFocusMap.get($detailModal)) || lastFocused;
   if ($detailModal && $detailModal.open) {
     detailReopenItem = item;
     closeDetailModal();
@@ -3428,7 +3461,7 @@ function openPinSheet(item) {
   const current = pinnedService(item) || item.serviceId;
   document.getElementById('pinGridAbo').innerHTML = SERVICES.filter(s => !s.free).map(s => pinChipHtml(s, current)).join('');
   document.getElementById('pinGridFree').innerHTML = SERVICES.filter(s => s.free).map(s => pinChipHtml(s, current)).join('');
-  pinPrevFocus = lastFocused;
+  pinPrevFocus = prevFocus;
   $pinModal.classList.add('open');
   resetOverlayScroll($pinModal);
   openOverlay($pinModal, () => { const c = $pinModal.querySelector('.pin-chip'); if (c) c.focus(); });
@@ -3445,6 +3478,7 @@ function closePinSheet() {
   } else if ($detailModal.classList.contains('open')) {
     setBackgroundInert(true);
     lastFocused = pinPrevFocus;
+    _overlayFocusMap.set($detailModal, pinPrevFocus);
   }
   pinPrevFocus = null;
 }
@@ -3455,7 +3489,10 @@ function closePinSheet() {
 function refocusOpenerCard(item) {
   if (lastFocused && lastFocused.isConnected) return;
   const card = document.querySelector(`.card[data-id="${CSS.escape(item.id)}"]`);
-  if (card) lastFocused = card;
+  if (card) {
+    lastFocused = card;
+    if ($detailModal) _overlayFocusMap.set($detailModal, card);
+  }
 }
 
 function pinService(item, id) {
@@ -4126,10 +4163,16 @@ function bindEvents() {
         }
       }
       else if (inspectedItemId) closeDesktopInspector();
-      else if (typeof document.querySelectorAll === 'function') {
-        document.querySelectorAll('.card:hover').forEach((c) => {
-          if (c && c.classList) c.classList.add('is-hover-dismissed');
-        });
+      else {
+        const $sharedBanner = document.getElementById('sharedLinkBanner');
+        if ($sharedBanner && !$sharedBanner.classList.contains('hidden')) {
+          pendingSharedSyncKey = null;
+          hideSharedLinkBanner();
+        } else if (typeof document.querySelectorAll === 'function') {
+          document.querySelectorAll('.card:hover').forEach((c) => {
+            if (c && c.classList) c.classList.add('is-hover-dismissed');
+          });
+        }
       }
     }
   });
@@ -4424,6 +4467,7 @@ function renderLiveOpenAnchorHtml(it, { secBtn = false, ariaLabel = '' } = {}) {
     const aria = ariaLabel || `${cleanVisible || (it.channel || 'RTL')} (kopiert Sendername für Sky Go)`;
     return `<a class="${cls}" href="skygo://" data-sky-copy="${escAttr(copyTitle)}" aria-label="${escAttr(aria)}">${esc(label)}</a>`;
   }
+  if (!/^https?:\/\//i.test(String(target.url))) return '';
   const aria = ariaLabel || `${cleanVisible || (it.channel || 'Sender')} (öffnet neuen Tab)`;
   return `<a class="${cls}" href="${escAttr(target.url)}" target="_blank" rel="noopener" aria-label="${escAttr(aria)}">${esc(label)}</a>`;
 }
@@ -5702,17 +5746,22 @@ let magFeedbackInFlight = null;
 
 function sendMagazineFeedback(key, action, title, meta) {
   if (!SYNC_ENABLED) return Promise.resolve(true);
+  const reqKey = SYNC_KEY;
+  const reqEpoch = syncSwitchEpoch;
   const payload = { key, action, title: title || '' };
   if (meta && (meta.type === 'movie' || meta.type === 'tv')) payload.type = meta.type;
   if (meta && Array.isArray(meta.genre_ids) && meta.genre_ids.length > 0) payload.genre_ids = meta.genre_ids;
-  const run = () => fetchT(MAGAZINE_FEEDBACK_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-API-Key': SYNC_KEY },
-    body: JSON.stringify(payload),
-  }).then((res) => Boolean(res && res.ok)).catch((err) => {
-    console.warn('Magazine feedback failed:', err);
-    return false;
-  });
+  const run = () => {
+    if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return Promise.resolve(false);
+    return fetchT(MAGAZINE_FEEDBACK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-API-Key': reqKey },
+      body: JSON.stringify(payload),
+    }).then((res) => Boolean(res && res.ok)).catch((err) => {
+      console.warn('Magazine feedback failed:', err);
+      return false;
+    });
+  };
   const next = magFeedbackInFlight
     ? magFeedbackInFlight.then(run, run)
     : run();
@@ -5723,14 +5772,21 @@ function sendMagazineFeedback(key, action, title, meta) {
   return next;
 }
 
-function restoreMagazineItemSnapshot(removedSectionId, removedIndex, removedItem) {
+function restoreMagazineItemSnapshot(removedSectionId, removedIndex, removedItem, origEpoch, origMagazine, anchorNextKey) {
+  if (origEpoch !== undefined && origEpoch !== syncSwitchEpoch) return;
+  if (origMagazine && magazine !== origMagazine) return;
   const sec = magazine && Array.isArray(magazine.sections)
     ? magazine.sections.find((s) => s.id === removedSectionId)
     : null;
   if (!sec || !Array.isArray(sec.items)) return;
   const key = removedItem.key || `${removedItem.type}_${removedItem.tmdb_id}`;
   if (sec.items.some((x) => (x.key || `${x.type}_${x.tmdb_id}`) === key)) return;
-  sec.items.splice(Math.min(removedIndex, sec.items.length), 0, removedItem);
+  let insertAt = Math.min(removedIndex, sec.items.length);
+  if (anchorNextKey) {
+    const anchorIdx = sec.items.findIndex((x) => (x.key || `${x.type}_${x.tmdb_id}`) === anchorNextKey);
+    if (anchorIdx !== -1) insertAt = anchorIdx;
+  }
+  sec.items.splice(insertAt, 0, removedItem);
   if (magazine.counts) magazine.counts[sec.id] = sec.items.length;
   updateViewCounts();
   renderDiscoverView();
@@ -5738,9 +5794,12 @@ function restoreMagazineItemSnapshot(removedSectionId, removedIndex, removedItem
 
 function dismissMagazineItemByKey(key) {
   if (!magazine || !Array.isArray(magazine.sections)) return;
+  const origMagazine = magazine;
+  const origEpoch = syncSwitchEpoch;
   let removedItem = null;
   let removedSectionId = null;
   let removedIndex = -1;
+  let anchorNextKey = null;
 
   for (const sec of magazine.sections) {
     if (!Array.isArray(sec.items)) continue;
@@ -5749,6 +5808,8 @@ function dismissMagazineItemByKey(key) {
       removedItem = sec.items[idx];
       removedSectionId = sec.id;
       removedIndex = idx;
+      const nextIt = sec.items[idx + 1];
+      anchorNextKey = nextIt ? (nextIt.key || `${nextIt.type}_${nextIt.tmdb_id}`) : null;
       sec.items.splice(idx, 1);
       if (magazine.counts) magazine.counts[sec.id] = sec.items.length;
       break;
@@ -5766,16 +5827,20 @@ function dismissMagazineItemByKey(key) {
     type: removedItem.type,
     genre_ids: removedItem.genre_ids,
   }).then((ok) => {
-    if (!ok && !undone) {
-      restoreMagazineItemSnapshot(removedSectionId, removedIndex, removedItem);
+    if (!ok && !undone && origEpoch === syncSwitchEpoch && magazine === origMagazine) {
+      restoreMagazineItemSnapshot(removedSectionId, removedIndex, removedItem, origEpoch, origMagazine, anchorNextKey);
       showAutoAddToast('Ausblenden konnte nicht gespeichert werden.', 'error');
     }
   });
 
   showUndoBar(`„${removedItem.title}" ausgeblendet`, () => {
     undone = true;
-    restoreMagazineItemSnapshot(removedSectionId, removedIndex, removedItem);
-    sendMagazineFeedback(key, 'undo', removedItem.title);
+    restoreMagazineItemSnapshot(removedSectionId, removedIndex, removedItem, origEpoch, origMagazine, anchorNextKey);
+    sendMagazineFeedback(key, 'undo', removedItem.title).then((ok) => {
+      if (!ok && origEpoch === syncSwitchEpoch && magazine === origMagazine) {
+        showAutoAddToast('Rückgängig konnte nicht gespeichert werden.', 'error');
+      }
+    });
   });
 }
 

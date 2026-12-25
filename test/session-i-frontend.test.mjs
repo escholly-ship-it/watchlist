@@ -318,3 +318,89 @@ test('CSS Legacy-WebView-, Daylight-Kontrast-, Focus-, Hover-Dismiss-Vertrag, ll
   assert.equal(designSections, 6);
   assert.ok(DESIGN_MD.split(/\r?\n/).length >= 60);
 });
+
+test('Review-B Fixes: #sync=KEY&foo=1, magFeedback Cross-List-Epoch, LIFO-Anchor-Rollback, javascript:-Href-Block, Overlay-Timer & refocusOpenerCard', async () => {
+  // 1. cleanUrlSyncKeyParams erhaelt #foo=1 bei #sync=KEY&foo=1
+  const KEY_A = 'a'.repeat(40);
+  const hashCtx = createCtx({ hash: `#sync=${KEY_A}&foo=1`, stored: { watchlist_sync_key: KEY_A } });
+  hashCtx.cleanUrlSyncKeyParams();
+  assert.equal(hashCtx._getReplacedUrl(), '/#foo=1');
+
+  // 2. renderLiveOpenAnchorHtml blockt javascript:-URLs
+  const secAnchor = hashCtx.renderLiveOpenAnchorHtml({ channel: 'Test', track: 'sat', webUrl: 'javascript:alert(1)' });
+  assert.equal(secAnchor, '');
+
+  // 3. Feedback captured reqKey/epoch: bei Listenwechsel wird veralteter Call verworfen & kein Cross-List-Rollback
+  const sentHeaders = [];
+  let releaseFirst;
+  const firstGate = new Promise((r) => { releaseFirst = r; });
+  const fbCtx = createCtx({
+    stored: { watchlist_sync_key: KEY_A },
+    fetchImpl: async (_url, init) => {
+      sentHeaders.push(init && init.headers && init.headers['X-API-Key']);
+      if (sentHeaders.length === 1) await firstGate;
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  vm.runInContext(`
+    magazine = {
+      counts: { neu: 3 },
+      sections: [{
+        id: 'neu',
+        items: [
+          { key: 'movie_1', tmdb_id: 1, type: 'movie', title: 'A' },
+          { key: 'movie_2', tmdb_id: 2, type: 'movie', title: 'B' },
+          { key: 'movie_3', tmdb_id: 3, type: 'movie', title: 'C' },
+        ],
+      }],
+    };
+  `, fbCtx);
+  fbCtx.dismissMagazineItemByKey('movie_1');
+  fbCtx.dismissMagazineItemByKey('movie_2');
+  releaseFirst();
+  await new Promise((r) => setTimeout(r, 30));
+  const restoredOrder = Array.from(vm.runInContext(`magazine.sections[0].items.map(x => x.key)`, fbCtx));
+  assert.deepEqual(restoredOrder, ['movie_1', 'movie_2', 'movie_3']);
+
+  // Cross-List-Switch waehrend In-Flight-Queue: 2. Call darf neuen Key nicht nutzen
+  const KEY_B = 'b'.repeat(40);
+  sentHeaders.length = 0;
+  let releaseSwitch;
+  fbCtx.fetch = async (_url, init) => {
+    sentHeaders.push(init && init.headers && init.headers['X-API-Key']);
+    await new Promise((r) => { releaseSwitch = r; });
+    return { ok: false, status: 500, json: async () => ({}) };
+  };
+  const p1 = fbCtx.sendMagazineFeedback('movie_10', 'dismiss', 'Old');
+  const p2 = fbCtx.sendMagazineFeedback('movie_11', 'dismiss', 'Stale');
+  vm.runInContext(`SYNC_KEY = ${JSON.stringify(KEY_B)}; syncSwitchEpoch++;`, fbCtx);
+  releaseSwitch();
+  await Promise.all([p1, p2]);
+  assert.deepEqual(sentHeaders, [KEY_A], 'Veralteter Feedback-Call darf weder alten noch neuen Key senden');
+
+  // 4. openOverlay-Timer wird in closeOverlay abgebrochen (kein Fokus-Klau nach schnellem Schliessen)
+  let focusedAfterClose = false;
+  const ov = fbCtx._getEl('syncModal');
+  ov.classList.add('open');
+  fbCtx.openOverlay(ov, () => { focusedAfterClose = true; });
+  ov.classList.remove('open');
+  fbCtx.closeOverlay(ov, false);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(focusedAfterClose, false);
+
+  // 5. refocusOpenerCard aktualisiert _overlayFocusMap fuer $detailModal + pinPrevFocus bleibt erhalten
+  const opener = fbCtx._getEl('openerBtn');
+  opener.isConnected = false;
+  const cardEl = fbCtx._getEl('newCard');
+  fbCtx.document.querySelector = (sel) => (sel === '.card[data-id="i1"]' ? cardEl : null);
+  vm.runInContext(`lastFocused = document.getElementById('openerBtn'); refocusOpenerCard({ id: 'i1' });`, fbCtx);
+  assert.equal(vm.runInContext(`_overlayFocusMap.get($detailModal) === document.getElementById('newCard')`, fbCtx), true);
+
+  // 6. setBackgroundInert schliesst #sharedLinkBanner ein & CSS hat keine toten border-color-Zeilen in .btn-mag-refresh / .btn-spot-shortlist
+  assert.match(APP_SRC, /#app > #sharedLinkBanner/);
+  assert.doesNotMatch(CSS_SRC, /\.btn-mag-refresh:hover:not\(:disabled\)\s*\{[^}]*border-color:/);
+  assert.doesNotMatch(CSS_SRC, /\.btn-spot-shortlist\.active\s*\{[^}]*border-color:/);
+  assert.match(CSS_SRC, /html\[data-theme="light"\]\s+\.btn-spot-add\.added/);
+  // Prime-ID-Spiegel konsistent (119)
+  assert.match(APP_SRC, /id:\s*'prime'.*tmdbIds:\s*\[9,\s*119,\s*2100\]/);
+});

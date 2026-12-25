@@ -3723,7 +3723,6 @@ body.is-offline {
 
 .btn-mag-refresh:hover:not(:disabled) {
   background: var(--surface-3);
-  border-color: var(--primary);
   color: var(--text);
 }
 
@@ -4073,7 +4072,11 @@ body.is-offline {
 
 .btn-spot-add.added {
   background: rgba(70, 211, 105, 0.2);
-  color: var(--green);
+  color: #46d369;
+}
+html[data-theme="light"] .btn-spot-add.added {
+  background: rgba(21, 128, 61, 0.92);
+  color: #ffffff;
 }
 
 .btn-spot-shortlist {
@@ -4098,7 +4101,6 @@ body.is-offline {
 
 .btn-spot-shortlist.active {
   background: rgba(245, 158, 11, 0.3);
-  border-color: #fbbf24;
   color: #fef3c7;
 }
 
@@ -6214,7 +6216,7 @@ dialog.filter-dialog .filter-sheet {
   }
   .dock-tab {
     min-width: 0;
-    font-size: min(0.8125rem, 3.3vw);
+    font-size: clamp(0.75rem, 3.2vw, 0.8125rem);
     padding-inline: 2px;
     overflow: hidden;
     text-overflow: ellipsis;

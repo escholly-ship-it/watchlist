@@ -228,3 +228,81 @@ test('Feedback speichert genre_ids, Taste-Cache invalidiert bei 1-Titel-Aenderun
   assert.ok(body.log.some((l) => l.includes('sigMatch=false')), `Taste-Cache haette trotz Delta=0 neu gebaut werden muessen: ${body.log.join(' | ')}`);
   assert.ok(catalogTvGenres.some((g) => g.split('|').includes('10759')), `TV-Genre 10759 fehlt in Catalog-Discover: ${catalogTvGenres}`);
 });
+
+test('Review-B Fixes: POST /magazine/feedback Body-Cap/Validation/Trim + PUT /sync 503 bei KV-Write-Fehler + skipResetRead', async () => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const { env, kv } = makeKvEnv({
+    [`watchlist:${OWNER}`]: JSON.stringify([]),
+    [`magazine_dismissed:${OWNER}`]: JSON.stringify(
+      Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`movie_${i + 1}`, { ts: nowSec - 1000 + i, title: `T${i}` }])),
+    ),
+  });
+
+  // Uebergrosser Feedback-Body -> 413
+  const big = JSON.stringify({ key: 'movie_999', title: 'x'.repeat(5000) });
+  const r413 = await worker.fetch(new Request('https://w/magazine/feedback', {
+    method: 'POST',
+    headers: { 'X-API-Key': OWNER, 'Content-Type': 'application/json' },
+    body: big,
+  }), env, {});
+  assert.equal(r413.status, 413);
+
+  // Zu lange ID -> 400
+  const rBadKey = await worker.fetch(new Request('https://w/magazine/feedback', {
+    method: 'POST',
+    headers: { 'X-API-Key': OWNER, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key: 'movie_1234567890123' }),
+  }), env, {});
+  assert.equal(rBadKey.status, 400);
+
+  // Nicht-numerische/boolesche/zu grosse genre_ids filtern + auf 300 trimmen
+  const rFb = await worker.fetch(new Request('https://w/magazine/feedback', {
+    method: 'POST',
+    headers: { 'X-API-Key': OWNER, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      key: 'movie_9999',
+      action: 'dismiss',
+      title: 'Filter Test',
+      genre_ids: [true, '28', -1, 100001, 28, 18, 35, 80, 53, 878, 99],
+    }),
+  }), env, {});
+  assert.equal(rFb.status, 200);
+  const dis = JSON.parse(kv.get(`magazine_dismissed:${OWNER}`));
+  assert.deepEqual(dis.movie_9999.genre_ids, [28, 18, 35, 80, 53, 878]);
+  assert.equal(Object.keys(dis).length, 300);
+  assert.equal(dis.movie_1, undefined, 'Aeltester Eintrag muss getrimmt sein');
+
+  // PUT /sync KV-Write-Fehler -> 503
+  const failPutEnv = {
+    ...env,
+    WATCHLIST_KV: {
+      get: env.WATCHLIST_KV.get,
+      put: async () => { throw new Error('KV write down'); },
+      delete: env.WATCHLIST_KV.delete,
+    },
+  };
+  const rPut503 = await worker.fetch(new Request('https://w/sync', {
+    method: 'PUT',
+    headers: { 'X-API-Key': OWNER, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items: [] }),
+  }), failPutEnv, {});
+  assert.equal(rPut503.status, 503);
+
+  // resetCache=1 liest geloeschte taste/seen Keys nicht erneut
+  const resetEnv = makeKvEnv({
+    [`watchlist:${OWNER}`]: JSON.stringify([{ id: 's1', tmdbId: 10, type: 'movie', title: 'Seed', watched: true, addedAt: 1, updatedAt: 1 }]),
+    [`magazine:${OWNER}`]: JSON.stringify({ issue: { ts: 1 }, sections: [] }),
+  });
+  globalThis.fetch = async (u) => {
+    const url = new URL(String(u));
+    if (url.pathname.includes('/discover/') || url.pathname.includes('/trending/') || url.pathname.includes('/recommendations')) {
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ id: 10, genres: [{ id: 18 }], release_date: '2024-01-01', credits: { cast: [] } }), { status: 200 });
+  };
+  await worker.fetch(new Request('https://w/magazine/refresh?resetCache=1', {
+    method: 'POST', headers: { 'X-API-Key': OWNER },
+  }), resetEnv.env, {});
+  assert.equal(resetEnv.stats.getKeys.filter((k) => k === `taste:${OWNER}`).length, 0);
+  assert.equal(resetEnv.stats.getKeys.filter((k) => k === `magazine_seen:${OWNER}`).length, 0);
+});

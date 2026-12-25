@@ -323,7 +323,16 @@ export default {
 
     // Owner-scoped routes via X-API-Key
     const apiKey = request.headers.get('X-API-Key');
-    if (!apiKey || apiKey.length < MIN_KEY_LENGTH || !(await isAllowedKey(env, apiKey, budget))) {
+    let allowed = false;
+    if (apiKey && apiKey.length >= MIN_KEY_LENGTH) {
+      try {
+        allowed = await isAllowedKey(env, apiKey, budget);
+      } catch (err) {
+        console.error('Allowlist KV unavailable:', err && err.message ? err.message : String(err));
+        return jsonResponse({ error: 'Storage temporarily unavailable' }, 503);
+      }
+    }
+    if (!allowed) {
       if (apiKey) console.warn('key rejected', apiKey.slice(0, 8));
       return jsonResponse({ error: 'Unauthorized' }, 401);
     }
@@ -354,8 +363,13 @@ export default {
           }
         }
         if (legacy && apiKey === env.API_KEY) {
-          await kvPut(env, kvKey, JSON.stringify(legacy), budget);
-          await kvDelete(env, 'watchlist', budget);
+          try {
+            await kvPut(env, kvKey, JSON.stringify(legacy), budget);
+            await kvDelete(env, 'watchlist', budget);
+          } catch (err) {
+            console.error('legacy sync KV write failed on GET', apiKey.slice(0, 8), String(err));
+            return jsonResponse({ error: 'Storage temporarily unavailable' }, 503);
+          }
           data = legacy;
         }
       }
@@ -389,7 +403,12 @@ export default {
         }
       }
       const merged = mergeItems(body.items, Array.isArray(stored) ? stored : [], Date.now());
-      await kvPut(env, kvKey, JSON.stringify(merged), budget);
+      try {
+        await kvPut(env, kvKey, JSON.stringify(merged), budget);
+      } catch (err) {
+        console.error('sync KV write failed on PUT', apiKey.slice(0, 8), String(err));
+        return jsonResponse({ error: 'Storage temporarily unavailable' }, 503);
+      }
       zaehleNutzung(env, ctx, apiKey, 'sendungen');
       return jsonResponse({ ok: true, count: merged.length, timestamp: Date.now() });
     }
@@ -412,7 +431,8 @@ export default {
     }
 
     if (url.pathname === '/live-tv' && request.method === 'GET') {
-      return handleLiveTv(env, url, createBudget(LIVE_TV_TMDB_MAX, FREE_TIER_SUBREQUEST_LIMIT));
+      budget.tmdbCeiling = LIVE_TV_TMDB_MAX;
+      return handleLiveTv(env, url, budget);
     }
 
     if (url.pathname === '/magazine/feedback' && request.method === 'POST') {
@@ -459,11 +479,17 @@ export default {
   },
 };
 
+const MAX_FEEDBACK_BYTES = 4096;
+
 async function handleMagazineFeedback(request, env, apiKey, budget = createBudget()) {
+  const raw = await readBodyCapped(request, MAX_FEEDBACK_BYTES);
+  if (raw === null) {
+    return jsonResponse({ error: `body larger than ${MAX_FEEDBACK_BYTES} bytes` }, 413);
+  }
   let body;
-  try { body = await request.json(); } catch { body = null; }
+  try { body = JSON.parse(raw); } catch { body = null; }
   const key = body && typeof body.key === 'string' ? body.key.trim() : '';
-  if (!/^(movie|tv)_\d+$/.test(key)) {
+  if (!/^(movie|tv)_\d{1,12}$/.test(key)) {
     return jsonResponse({ error: 'valid key (movie_ID or tv_ID) required' }, 400);
   }
   const action = body && body.action === 'undo' ? 'undo' : 'dismiss';
@@ -472,7 +498,11 @@ async function handleMagazineFeedback(request, env, apiKey, budget = createBudge
     ? body.type
     : (key.startsWith('tv_') ? 'tv' : 'movie');
   const genreIds = body && Array.isArray(body.genre_ids)
-    ? [...new Set(body.genre_ids.map((g) => Number(g)).filter((g) => Number.isInteger(g) && g > 0))].slice(0, 6)
+    ? [...new Set(
+        body.genre_ids
+          .slice(0, 20)
+          .filter((g) => typeof g === 'number' && Number.isInteger(g) && g > 0 && g < 100000),
+      )].slice(0, 6)
     : [];
   const dismissed = await loadMagazineDismissed(env, apiKey, budget);
 
@@ -485,7 +515,12 @@ async function handleMagazineFeedback(request, env, apiKey, budget = createBudge
   const entry = { ts: Math.floor(Date.now() / 1000), title, type: mediaType };
   if (genreIds.length > 0) entry.genre_ids = genreIds;
   dismissed[key] = entry;
-  await saveMagazineDismissed(env, apiKey, dismissed, budget);
+  const trimmedEntries = Object.entries(dismissed)
+    .filter(([, v]) => v && typeof v.ts === 'number')
+    .sort((a, b) => b[1].ts - a[1].ts)
+    .slice(0, MAGAZINE_DISMISSED_MAX);
+  const trimmedDismissed = Object.fromEntries(trimmedEntries);
+  await saveMagazineDismissed(env, apiKey, trimmedDismissed, budget);
 
   const existing = await kvGet(env, `magazine:${apiKey}`, 'json', budget);
   if (existing && Array.isArray(existing.sections)) {
@@ -506,7 +541,7 @@ async function handleMagazineFeedback(request, env, apiKey, budget = createBudge
     }
   }
 
-  return jsonResponse({ ok: true, key, action: 'dismiss', dismissedCount: Object.keys(dismissed).length });
+  return jsonResponse({ ok: true, key, action: 'dismiss', dismissedCount: Object.keys(trimmedDismissed).length });
 }
 
 async function handleMagazineRefresh(request, env, apiKey, url, budget = createBudget()) {
@@ -541,6 +576,7 @@ async function handleMagazineRefresh(request, env, apiKey, url, budget = createB
     syncKey: apiKey,
     relaxSeen: true,
     excludeKeys: currentKeys,
+    skipResetRead: resetCache,
     budget,
   });
 
@@ -686,12 +722,7 @@ async function isAllowedKey(env, key, budget = null) {
   const ttl = env.ALLOWLIST_TTL_MS !== undefined ? Number(env.ALLOWLIST_TTL_MS) : ALLOWLIST_TTL_MS;
   const now = Date.now();
   if (!allowlistCache || allowlistCache.loadedAt + ttl <= now) {
-    try {
-      allowlistCache = { keys: await loadAllowedKeys(env, budget), loadedAt: now };
-    } catch (err) {
-      console.error('Allowlist load failed:', err && err.message ? err.message : String(err));
-      return false;
-    }
+    allowlistCache = { keys: await loadAllowedKeys(env, budget), loadedAt: now };
   }
   return allowlistCache.keys.has(key);
 }
@@ -773,7 +804,7 @@ async function prewarmTasteIfStale(env, syncKey, budget = createBudget()) {
 // Magazine pipeline (Magazin v3 — Multi-Member Family Intelligence)
 // ─────────────────────────────────────────────────────────────────────────
 
-async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = false, excludeKeys = null, budget = null }) {
+async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = false, excludeKeys = null, skipResetRead = false, budget = null }) {
   const startedAt = Date.now();
   const reqBudget = budget || createBudget();
   const log = [];
@@ -801,8 +832,8 @@ async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = f
     }
 
     const { profile: taste, sample: tasteSample, seeds: tasteSeeds } =
-      await loadOrBuildTasteProfile(live, env, owner, note, reqBudget);
-    const seen = await loadMagazineSeen(env, owner, reqBudget);
+      await loadOrBuildTasteProfile(live, env, owner, note, reqBudget, skipResetRead);
+    const seen = skipResetRead ? {} : await loadMagazineSeen(env, owner, reqBudget);
     const dismissed = await loadMagazineDismissed(env, owner, reqBudget);
     const providerProfile = await loadProviderProfile(env, owner, reqBudget);
     const memberProviders = deriveMemberProviders(live, providerProfile);
@@ -1326,9 +1357,9 @@ function deriveMemberProviders(liveWatchlist, explicitProfile) {
   };
 }
 
-async function loadOrBuildTasteProfile(watchlist, env, syncKey, note, budget = null) {
+async function loadOrBuildTasteProfile(watchlist, env, syncKey, note, budget = null, skipCacheRead = false) {
   const sig = computeWatchlistSignature(watchlist);
-  const cached = await kvGet(env, tasteCacheKey(syncKey), 'json', budget);
+  const cached = skipCacheRead ? null : await kvGet(env, tasteCacheKey(syncKey), 'json', budget);
   if (cached && cached.ts && cached.profile) {
     const ageDays = (Date.now() / 1000 - cached.ts) / 86400;
     const sigFresh = Boolean(cached.sig && cached.sig === sig);

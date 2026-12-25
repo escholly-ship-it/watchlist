@@ -67,10 +67,16 @@
     const lc = Number(local.providers && local.providers.checkedAt) || 0;
     const rc = Number(remote.providers && remote.providers.checkedAt) || 0;
     if (lc <= rc) return remote;
-    const baseProviders = remote.providers && typeof remote.providers === 'object'
-      ? { ...remote.providers }
-      : { flat: [], rent: [], buy: [] };
-    return { ...remote, providers: { ...baseProviders, checkedAt: lc } };
+    if (!remote.providers || typeof remote.providers !== 'object' || Array.isArray(remote.providers)) {
+      return { ...remote, providers: { flat: [], rent: [], buy: [], checkedAt: lc } };
+    }
+    const nextProviders = { ...remote.providers, checkedAt: lc };
+    if (!('flatrate' in nextProviders)) {
+      if (!Array.isArray(nextProviders.flat)) nextProviders.flat = [];
+      if (!Array.isArray(nextProviders.rent)) nextProviders.rent = [];
+      if (!Array.isArray(nextProviders.buy)) nextProviders.buy = [];
+    }
+    return { ...remote, providers: nextProviders };
   }
 
   // local, remote: Listen mit Titeln und Markern. Liefert eine neue Liste
