@@ -23,13 +23,13 @@
     return it && typeof it === 'object' && it.id != null;
   }
 
-  // Zwei Geraete koennen denselben TMDB-Titel unabhaengig anlegen (je eigene id).
-  // Es bleibt die neuere Fassung, bei Gleichstand die kleinere id — auf jedem
-  // Geraet dieselbe Wahl.
+  // Zwei Geraete koennen denselben TMDB-Titel unabhaengig anlegen (je eigene id)
+  // oder ein Geraet loescht ein Duplikat. Ein neuerer Loesch-Marker gewinnt
+  // gegen aeltere Duplikate; bei Gleichstand zaehlt die kleinere id.
   function dedupeByTitle(list) {
     const best = new Map();
     for (const it of list) {
-      if (it.deleted || it.tmdbId == null) continue;
+      if (it.tmdbId == null) continue;
       const k = `${it.type}:${it.tmdbId}`;
       const cur = best.get(k);
       if (!cur || stamp(it) > stamp(cur) || (stamp(it) === stamp(cur) && String(it.id) < String(cur.id))) {
@@ -41,10 +41,17 @@
 
   // Zwei Geraete koennen dieselbe Shortlist-Position vergeben haben: neu
   // nummerieren, gesehene raus, hoechstens SHORTLIST_MAX. updatedAt bleibt.
+  // Deterministischer ID-Tie-Breaker bei gleichem Zeitstempel.
   function normalizeShortlist(list) {
     const sl = list
       .filter(it => !it.deleted && it.shortlist != null)
-      .sort((a, b) => (a.shortlist - b.shortlist) || (stamp(b) - stamp(a)));
+      .sort((a, b) => {
+        const diff = (a.shortlist - b.shortlist) || (stamp(b) - stamp(a));
+        if (diff !== 0) return diff;
+        const sa = String(a.id);
+        const sb = String(b.id);
+        return sa < sb ? -1 : (sa > sb ? 1 : 0);
+      });
     let pos = 0;
     for (const it of sl) {
       if (it.watched || pos >= SHORTLIST_MAX) { it.shortlist = null; continue; }
@@ -60,7 +67,16 @@
     const lc = Number(local.providers && local.providers.checkedAt) || 0;
     const rc = Number(remote.providers && remote.providers.checkedAt) || 0;
     if (lc <= rc) return remote;
-    return { ...remote, providers: { ...(remote.providers || {}), checkedAt: lc } };
+    if (!remote.providers || typeof remote.providers !== 'object' || Array.isArray(remote.providers)) {
+      return { ...remote, providers: { flat: [], rent: [], buy: [], checkedAt: lc } };
+    }
+    const nextProviders = { ...remote.providers, checkedAt: lc };
+    if (!('flatrate' in nextProviders)) {
+      if (!Array.isArray(nextProviders.flat)) nextProviders.flat = [];
+      if (!Array.isArray(nextProviders.rent)) nextProviders.rent = [];
+      if (!Array.isArray(nextProviders.buy)) nextProviders.buy = [];
+    }
+    return { ...remote, providers: nextProviders };
   }
 
   // local, remote: Listen mit Titeln und Markern. Liefert eine neue Liste

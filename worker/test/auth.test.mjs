@@ -101,7 +101,7 @@ test('Liste wird je Instanz zwischengespeichert', async () => {
 
 test('KV-Fehler wird nicht gecacht, die naechste Anfrage liest neu', async () => {
   const { e, calls, kv } = env({ failGet: true });
-  assert.equal((await worker.fetch(req('/tmdb/search?q=a', LISTED), e, {})).status, 401);
+  assert.equal((await worker.fetch(req('/tmdb/search?q=a', LISTED), e, {})).status, 503);
   // KV wieder gesund
   e.WATCHLIST_KV.get = async (k) => { calls.get++; return kv.get(k) ?? null; }; // 'text'
   assert.equal((await worker.fetch(req('/tmdb/search?q=a', LISTED), e, {})).status, 200);

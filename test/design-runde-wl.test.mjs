@@ -377,7 +377,7 @@ test('WL-6: Tastenkürzel (⌘V) nur am Mac, nicht auf iPhone/TV', () => {
   assert.doesNotMatch(vm.runInContext('skyCopyToastMessage("RTL")', tvCtx), /⌘V/);
 });
 
-test('WL-7 & SW: 16 px Schluesselfeld, 48x48 px Ziele, Cache v28', () => {
+test('WL-7 & SW: 16 px Schluesselfeld, 48x48 px Ziele, Cache v29', () => {
   assert.match(CSS_SRC, /\.sync-key-input\s*\{[^}]*font-size:\s*max\(16px,\s*1em\);/);
   assert.match(CSS_SRC, /\.btn-hub-add\s*\{[^}]*min-width:\s*48px;[^}]*min-height:\s*48px;/);
   assert.match(CSS_SRC, /\.btn-hub-dismiss\s*\{[^}]*min-width:\s*48px;[^}]*min-height:\s*48px;/);
@@ -387,7 +387,7 @@ test('WL-7 & SW: 16 px Schluesselfeld, 48x48 px Ziele, Cache v28', () => {
   assert.match(CSS_SRC, /html\[data-theme="light"\]\s+\.btn-sync-danger\s*\{[^}]*color:\s*#991b1b;/);
   assert.match(CSS_SRC, /html\[data-theme="light"\]\s+\.btn-empty-action-primary\s*\{[^}]*background:\s*#b45309;/);
   assert.match(CSS_SRC, /@keyframes\s+fadeInUp\s*\{\s*from\s*\{\s*opacity:\s*1;/);
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v28';/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v29';/);
 });
 
 test('WL-1a (P1): In-flight GET /sync Undo-Race (A -> B -> Undo) verwirft veraltete Antwort fuer B', async () => {
