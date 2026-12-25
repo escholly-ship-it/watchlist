@@ -400,7 +400,7 @@ test('Review-B Fixes: #sync=KEY&foo=1, magFeedback Cross-List-Epoch, LIFO-Anchor
   assert.match(APP_SRC, /#app > #sharedLinkBanner/);
   assert.doesNotMatch(CSS_SRC, /\.btn-mag-refresh:hover:not\(:disabled\)\s*\{[^}]*border-color:/);
   assert.doesNotMatch(CSS_SRC, /\.btn-spot-shortlist\.active\s*\{[^}]*border-color:/);
-  assert.match(CSS_SRC, /html\[data-theme="light"\]\s+\.btn-spot-add\.added/);
+  assert.match(CSS_SRC, /html\[data-theme="light"\]\s+\.btn-spot-add\.added\s*\{\s*background:\s*#15803d;/);
   // Prime-ID-Spiegel konsistent (119)
   assert.match(APP_SRC, /id:\s*'prime'.*tmdbIds:\s*\[9,\s*119,\s*2100\]/);
 });

@@ -1038,9 +1038,8 @@ function cleanAutoAddParams() {
   const params = new URLSearchParams(window.location.search);
   params.delete('add');
   params.delete('type');
-  const newUrl = params.toString()
-    ? `${window.location.pathname}?${params.toString()}`
-    : window.location.pathname;
+  const nextQuery = params.toString();
+  const newUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash || ''}`;
   window.history.replaceState({}, '', newUrl);
 }
 
@@ -5835,6 +5834,7 @@ function dismissMagazineItemByKey(key) {
 
   showUndoBar(`„${removedItem.title}" ausgeblendet`, () => {
     undone = true;
+    if (origEpoch !== syncSwitchEpoch || magazine !== origMagazine) return;
     restoreMagazineItemSnapshot(removedSectionId, removedIndex, removedItem, origEpoch, origMagazine, anchorNextKey);
     sendMagazineFeedback(key, 'undo', removedItem.title).then((ok) => {
       if (!ok && origEpoch === syncSwitchEpoch && magazine === origMagazine) {

@@ -4075,7 +4075,7 @@ body.is-offline {
   color: #46d369;
 }
 html[data-theme="light"] .btn-spot-add.added {
-  background: rgba(21, 128, 61, 0.92);
+  background: #15803d;
   color: #ffffff;
 }
 
