@@ -6321,3 +6321,19 @@ dialog.filter-dialog .filter-sheet {
     }
   }
 }
+
+/* Mobbin M20: <mark>-Suchtreffer-Hervorhebung (Obsidian Editorial, 0 Rahmenlinien, >= 4,5:1 Dark & Light) */
+.card-title .search-mark {
+  background-color: #5c3b09;
+  color: #fef3c7;
+  border: none;
+  border-radius: 3px;
+  padding: 0 1px;
+  font-weight: 700;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+html[data-theme="light"] .watchlist.is-compact .card-title .search-mark {
+  background-color: #fde68a;
+  color: #78350f;
+}

@@ -92,7 +92,7 @@ test('createCard rendert Shortlist-, Geschaut- und Trailer-Schnellaktionen und s
     },
     navigator: { platform: 'MacIntel', maxTouchPoints: 0 },
     window: { location: { origin: 'https://example.test', pathname: '/', search: '', hash: '', href: 'https://example.test/' }, history: { replaceState() {} }, matchMedia: () => ({ matches: false, addEventListener() {} }) },
-    document: { activeElement: null, body: makeEl('body'), getElementById: getEl, querySelector: () => null, querySelectorAll: () => [], createElement: (t) => makeEl('', t), addEventListener() {} },
+    document: { activeElement: null, body: makeEl('body'), getElementById: getEl, querySelector: () => null, querySelectorAll: () => [], createElement: (t) => makeEl('', t), createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }), addEventListener() {} },
     fetch: async () => ({ ok: true, json: async () => ({ ok: true }) }),
   };
   ctx.window.navigator = ctx.navigator;

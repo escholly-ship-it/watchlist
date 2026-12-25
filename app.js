@@ -2718,6 +2718,42 @@ function toggleItemWatched(item) {
   if (item.watched) showUndoBar(`„${item.title}" als geschaut markiert`, () => undoWatched(item.id, before));
 }
 
+// Mobbin M20: XSS-sichere, ES2018-kompatible <mark>-Hervorhebung ohne innerHTML
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function applySearchHighlight(targetEl, rawText, query) {
+  if (!targetEl) return;
+  const text = rawText == null ? '' : String(rawText);
+  const q = query == null ? '' : String(query).trim();
+  targetEl.textContent = '';
+  if (!q) {
+    targetEl.textContent = text;
+    return;
+  }
+  const re = new RegExp(escapeRegExp(q), 'gi');
+  let lastIdx = 0;
+  let match;
+  while ((match = re.exec(text)) !== null) {
+    if (match[0].length === 0) {
+      re.lastIndex += 1;
+      continue;
+    }
+    if (match.index > lastIdx) {
+      targetEl.appendChild(document.createTextNode(text.slice(lastIdx, match.index)));
+    }
+    const mark = document.createElement('mark');
+    mark.className = 'search-mark';
+    mark.textContent = match[0];
+    targetEl.appendChild(mark);
+    lastIdx = match.index + match[0].length;
+  }
+  if (lastIdx < text.length) {
+    targetEl.appendChild(document.createTextNode(text.slice(lastIdx)));
+  }
+}
+
 function createCard(item, index = 99) {
   const card = document.createElement('article');
   card.className = 'card' + (item.watched ? ' watched' : '') + (inspectedItemId === item.id ? ' is-selected' : '');
@@ -2742,7 +2778,7 @@ function createCard(item, index = 99) {
       }
       <button type="button" class="card-open-trigger" aria-label="${escAttr(openLabel)}"></button>
       <div class="card-overlay">
-        <div class="card-title">${esc(item.title)}</div>
+        <div class="card-title"></div>
         <div class="card-meta">
           <span class="card-year">${esc(item.year)}</span>
           <span class="card-type">${item.type === 'tv' ? 'Serie' : 'Film'}</span>
@@ -2768,6 +2804,7 @@ function createCard(item, index = 99) {
     </div>
   `;
 
+  applySearchHighlight(card.querySelector('.card-title'), item.title, quickSearchQuery);
   card.querySelector('.card-open-trigger').addEventListener('click', () => openDetail(item));
   const $shortBtn = card.querySelector('.card-qbtn-shortlist');
   if ($shortBtn) {

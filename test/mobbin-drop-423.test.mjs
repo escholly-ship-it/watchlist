@@ -125,6 +125,7 @@ function loadDrop423Context({ desktop = false } = {}) {
       querySelector: (sel) => (sel === '.search-wrapper' ? makeEl('', 'div') : null),
       querySelectorAll: () => [],
       createElement: (t) => makeEl('', t),
+      createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
       addEventListener(type, fn) {
         if (!docListeners.has(type)) docListeners.set(type, []);
         docListeners.get(type).push(fn);
@@ -151,7 +152,7 @@ function loadDrop423Context({ desktop = false } = {}) {
 }
 
 test('Mobbin #423: HTML, CSS und SW enthalten W14-Inspektor, <dialog>, /-Suche, W16-Fokus-Karte, v22 und 48px-Touchziele', () => {
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v29';/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v30';/);
   assert.match(HTML_SRC, /<dialog\s+class="detail-dialog"\s+id="detailModal"\s+closedby="any"/);
   assert.doesNotMatch(HTML_SRC, /<dialog[^>]*role="dialog"/);
   assert.match(HTML_SRC, /id="detailInspector"/);

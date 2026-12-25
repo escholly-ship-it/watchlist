@@ -1,7 +1,7 @@
 # Design System: Watchlist („Obsidian Cinema & Daylight Utility“)
 
 **Quelle Business DNA:** `DESIGN.md`, `style.css`, `index.html`, `app.js` & `sw.js`
-**Ziel-Plattformen:** Mobile First (`320–480 px` Phone), Tablet (`640–959 px`), Web Desktop (`>= 960 px` / `1280+ px`), PWA (`sw.js` `v29`, `manifest.json` `#000000`) & TV-Companion (`Philips 55OLED706`, Chromium `< 110`)
+**Ziel-Plattformen:** Mobile First (`320–480 px` Phone), Tablet (`640–959 px`), Web Desktop (`>= 960 px` / `1280+ px`), PWA (`sw.js` `v30`, `manifest.json` `#000000`) & TV-Companion (`Philips 55OLED706`, Chromium `< 110`)
 
 ## 1. Atmosphäre & Charakter
 Zwei-Welten-Ergonomie auf gemeinsamer Token-Grammatik:
@@ -59,8 +59,8 @@ Zwei-Welten-Ergonomie auf gemeinsamer Token-Grammatik:
   - Unkompiliertes `app.js` enthält `0` ES2020-Operatoren (`?.` / `??`) und `0` ES2022/2023-Methoden sowie einen geschützten `Element.prototype.replaceChildren`-Polyfill für Chromium `< 86`.
   - Native `<dialog>`-Overlays (`#filterModal`, `#detailModal`) besitzen Pointer-Fallback für Light-Dismiss.
   - Die fünf `div`-Overlays (`#addModal`, `#pinModal`, `#syncModal`, `#trailerModal`, `#magazineModal`) bleiben bewusst unverändert bis zur Geräteprüfung am Fernseher (`WL-8`).
-- **Service Worker (`sw.js` `v29`):**
-  - Network-First für `.css`/`.js` (`?v=29`).
+- **Service Worker (`sw.js` `v30`):**
+  - Network-First für `.css`/`.js` (`?v=30`).
   - Stale-While-Revalidate für Icons, Manifest und HTML-Shell.
   - `/sync` wird niemals aus dem Cache bedient (`updateViaCache: 'none'`, `RUNTIME_CACHE` LRU-Cap `180`).
 - **Datenschutz, Worker-Budget & GEO (`llms.txt`):**

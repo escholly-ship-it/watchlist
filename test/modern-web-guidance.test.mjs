@@ -188,7 +188,7 @@ test('Statischer Modern-Web-Guidance-Vertrag: replaceChildren(), IME-Schutz, sib
   const withoutSupportsNot = cssClean.replace(supportsFallback[0], '');
   assert.doesNotMatch(withoutSupportsNot, /\.card:nth-child\(/, 'Keine ungeschuetzten .card:nth-child-Regeln ausserhalb @supports not');
 
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v29';/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v30';/);
   assert.match(SW_SRC, /trimCache/);
 });
 
