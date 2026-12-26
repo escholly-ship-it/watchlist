@@ -6,6 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#000000" id="themeColorMeta">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https://image.tmdb.org data: https:; connect-src 'self' https://watchlist-sync.escholly.workers.dev; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com; manifest-src 'self' data: blob:; object-src 'none'; base-uri 'self'">
   <script>
     (function() {
       try {
@@ -114,7 +115,7 @@
     <div class="sync-banner hidden" id="syncBanner" role="alert">
       <span class="sync-banner-dot" aria-hidden="true"></span>
       <span class="sync-banner-text" id="syncBannerText"></span>
-      <button class="sync-banner-btn" id="syncBannerBtn" type="button"></button>
+      <button class="sync-banner-btn" id="syncBannerBtn" type="button">Erneut versuchen</button>
     </div>
 
     <!-- Navigation & Kompakt-Kopf (V1: 4 direkte Rubrik-Tabs: Liste | Für dich | Live | 20:15) -->
