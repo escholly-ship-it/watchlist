@@ -2492,10 +2492,10 @@ function renderWeekStrip() {
     const tile = document.createElement('button');
     tile.type = 'button';
     tile.className = 'week-card';
-    tile.setAttribute('aria-label', `${item.title} öffnen`);
     const svc = SERVICES.find((s) => s.id === item.serviceId);
     const statusLabel = item.watched ? 'Gesehen' : ((item.addedAt || 0) >= sevenDaysAgo ? 'Neu' : (svc ? svc.name : 'Offen'));
     const statusClass = item.watched ? ' is-seen' : ((item.addedAt || 0) >= sevenDaysAgo ? ' is-new' : '');
+    tile.setAttribute('aria-label', `${statusLabel} ${item.title} öffnen`);
     tile.innerHTML = `
       <div class="week-card-media">
         ${item.poster
@@ -2653,21 +2653,20 @@ function renderMiniActiveBar() {
   if ($app) $app.classList.add('has-mini-bar');
 
   const svc = candidate.serviceId ? SERVICES.find(s => s.id === candidate.serviceId) : null;
-  if ($miniActiveEyebrow) {
-    $miniActiveEyebrow.textContent = candidate.mode === 'trailer'
-      ? 'Trailer · Weiter'
-      : (candidate.mode === 'pinned' ? 'Angeheftet' : 'Weiter schauen');
-  }
+  const eyebrowText = candidate.mode === 'trailer'
+    ? 'Trailer · Weiter'
+    : (candidate.mode === 'pinned' ? 'Angeheftet' : 'Weiter schauen');
+  const metaText = [
+    svc ? svc.name : null,
+    candidate.year || null,
+    candidate.type === 'tv' ? 'Serie' : 'Film',
+  ].filter(Boolean).join(' · ');
+  if ($miniActiveEyebrow) $miniActiveEyebrow.textContent = eyebrowText;
   if ($miniActiveTitle) $miniActiveTitle.textContent = candidate.title;
+  if ($miniActiveMeta) $miniActiveMeta.textContent = metaText;
   if ($miniActiveOpenBtn && typeof $miniActiveOpenBtn.setAttribute === 'function') {
-    $miniActiveOpenBtn.setAttribute('aria-label', `${candidate.title} öffnen`);
-  }
-  if ($miniActiveMeta) {
-    $miniActiveMeta.textContent = [
-      svc ? svc.name : null,
-      candidate.year || null,
-      candidate.type === 'tv' ? 'Serie' : 'Film',
-    ].filter(Boolean).join(' · ');
+    const fullName = [eyebrowText, candidate.title, metaText].filter(Boolean).join(' ');
+    $miniActiveOpenBtn.setAttribute('aria-label', `${fullName} öffnen`);
   }
   if ($miniActiveThumb) {
     if (candidate.poster && typeof document.createElement === 'function') {
@@ -3242,7 +3241,7 @@ async function openDetail(item) {
       <div class="detail-actions-row">
         <button class="btn-trailer" type="button" data-id="${item.id}">▶ Trailer</button>
         <button class="btn-share" type="button" data-id="${item.id}">↗ Teilen</button>
-        ${!item.watched ? `<button class="btn-shortlist${isOnShortlist(item.id) ? ' on-shortlist' : ''}" data-id="${item.id}"${!isOnShortlist(item.id) && isShortlistFull() ? ' disabled title="Shortlist voll (max 5)"' : ''}>
+        ${!item.watched ? `<button class="btn-shortlist${isOnShortlist(item.id) ? ' on-shortlist' : ''}" data-id="${item.id}" aria-pressed="${isOnShortlist(item.id)}"${!isOnShortlist(item.id) && isShortlistFull() ? ' disabled title="Shortlist voll (max 5)"' : ''}>
           ${isOnShortlist(item.id) ? '★ Shortlist' : '☆ Shortlist'}
         </button>` : ''}
         <button class="btn-watched" data-id="${item.id}">
@@ -4205,7 +4204,7 @@ function bindEvents() {
           pendingSharedSyncKey = null;
           hideSharedLinkBanner();
         } else if (typeof document.querySelectorAll === 'function') {
-          document.querySelectorAll('.card:hover').forEach((c) => {
+          document.querySelectorAll('.card:hover, .card:focus-within').forEach((c) => {
             if (c && c.classList) c.classList.add('is-hover-dismissed');
           });
         }
@@ -4213,12 +4212,14 @@ function bindEvents() {
     }
   });
   if ($watchlist && typeof $watchlist.addEventListener === 'function') {
-    $watchlist.addEventListener('pointerout', (e) => {
+    const clearDismissed = (e) => {
       const card = e.target && typeof e.target.closest === 'function' ? e.target.closest('.card.is-hover-dismissed') : null;
       if (card && (!e.relatedTarget || !card.contains || !card.contains(e.relatedTarget))) {
         card.classList.remove('is-hover-dismissed');
       }
-    });
+    };
+    $watchlist.addEventListener('pointerout', clearDismissed);
+    $watchlist.addEventListener('focusout', clearDismissed);
   }
 }
 
@@ -5473,7 +5474,7 @@ function openMagazineItemDetail(key) {
               ${onList ? '✓ Auf deiner Watchlist' : (it.is_upcoming && !provBadges ? '+ Vormerken' : '+ Auf die Watchlist')}
             </button>
             <button class="btn-share" type="button" data-mag-modal-action="share" data-mag-key="${escAttr(it.key)}">↗ Teilen</button>
-            <button class="btn-shortlist${onShort ? ' on-shortlist' : ''}" type="button" data-mag-modal-action="shortlist" data-mag-key="${escAttr(it.key)}">
+            <button class="btn-shortlist${onShort ? ' on-shortlist' : ''}" type="button" data-mag-modal-action="shortlist" data-mag-key="${escAttr(it.key)}" aria-pressed="${onShort}">
               ${onShort ? '★ Shortlist' : '☆ Shortlist'}
             </button>
             ${it._section === 'shared' ? '' : `<button class="btn-remove" type="button" data-mag-modal-action="dismiss" data-mag-key="${escAttr(it.key)}">✕ Ausblenden</button>`}

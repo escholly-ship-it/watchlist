@@ -1,7 +1,7 @@
 # Design System: Watchlist („Obsidian Cinema & Daylight Utility“)
 
 **Quelle Business DNA:** `DESIGN.md`, `style.css`, `index.html`, `app.js` & `sw.js`
-**Ziel-Plattformen:** Mobile First (`320–480 px` Phone), Tablet (`640–959 px`), Web Desktop (`>= 960 px` / `1280+ px`), PWA (`sw.js` `v30`, `manifest.json` `#000000`) & TV-Companion (`Philips 55OLED706`, Chromium `< 110`)
+**Ziel-Plattformen:** Mobile First (`320–480 px` Phone), Tablet (`640–959 px`), Web Desktop (`>= 960 px` / `1280+ px`), PWA (`sw.js` `v31`, `manifest.json` `#000000`) & TV-Companion (`Philips 55OLED706`, Chromium `< 110`)
 
 ## 1. Atmosphäre & Charakter
 Zwei-Welten-Ergonomie auf gemeinsamer Token-Grammatik:
@@ -48,7 +48,7 @@ Zwei-Welten-Ergonomie auf gemeinsamer Token-Grammatik:
 ## 5. Bewegung, Touch-Ziele & Interaktion
 - **Touch-Ziele:** Alle interaktiven Ziele (inkl. `.btn-hub-add`, `.btn-hub-dismiss`, `.copy-confirm-pill-close`, `.service-back-btn`, `.btn-empty-action`, `.undo-bar-btn`, `.undo-bar-close`) mindestens `48×48 px` mit `touch-action: manipulation`.
 - **Fokus-Sicherheit:** Sichtbare `:focus-visible`-Ringe (Amber/Blau), `Enter`/`Space`-Bedienung für TV-Fernbedienung; `.shortlist-remove` wird bei `:focus-within`/`:focus-visible` sichtbar. Auf `.card` schützt `@supports selector(:has(*))` den Focus-Ring in Chromium `< 105`. Hover-Schnellaktionen lassen sich per `Escape` schließen (WCAG 1.4.13).
-- **Barrierefreiheit (WCAG 2.2):** Alle Filter-/Dienst-/Pin-/Shortlist-Schalter führen `aria-pressed` (plus versteckten Text-Hinweis `(verfügbar)` bei Flatrate-Diensten). Alle sichtbaren Button-Texte erscheinen exakt in `aria-label` (SC 2.5.3 Label in Name, inkl. Mini-Bar, Live-TV-Links und Abend-Tipp). Verschachtelte Overlays führen ihren Fokus-Ursprung in einer eigenen Map (`_overlayFocusMap`).
+- **Barrierefreiheit (WCAG 2.2):** Alle Filter-/Dienst-/Pin-/Shortlist-Schalter (inkl. Modal-`.btn-shortlist`) führen `aria-pressed` (plus versteckten Text-Hinweis `(verfügbar)` bei Flatrate-Diensten). Alle sichtbaren Button-Texte erscheinen exakt in `aria-label` (SC 2.5.3 Label in Name, inkl. Mini-Bar-Eyebrow/Meta, Week-Strip-Statuspill, Live-TV-Links und Abend-Tipp). Verschachtelte Overlays führen ihren Fokus-Ursprung in einer eigenen Map (`_overlayFocusMap`). Hover- und Fokus-Schnellaktionen (`.card:hover`, `.card:focus-within`) lassen sich per `Escape` schließen (SC 1.4.13).
 - **Sicherheits-Rückfrage bei Listenwechsel (`#syncGenConfirmBox` & `#sharedLinkBanner`):** Bevor eine neue leere Liste angelegt wird, zeigt `#syncModal` eine Inline-Bestätigung mit `Link der jetzigen Liste kopieren`, `Abbrechen` (sicherer Standard-Fokus) und `Wechseln`. Ein geöffneter fremder Listen-Link (`?key=`/`#sync=`) oder `?add=` überschreibt bzw. mischt niemals still die gespeicherte Liste, sondern fragt in-app per `#sharedLinkBanner` nach (Standard-Fokus auf `Meine Liste behalten` / `Abbrechen`). Nach einem Wechsel erscheint die Undo-Leiste mit `Zurück zur alten Liste`.
 - **Bewegung:** Kurze Übergänge (`0.15–0.25 s` auf `opacity`/`transform`), Stagger über `sibling-index()` ausschließlich mit `@supports`-Fallback auf `:nth-child(2..9)`, voller `prefers-reduced-motion`-Respekt.
 
@@ -59,8 +59,8 @@ Zwei-Welten-Ergonomie auf gemeinsamer Token-Grammatik:
   - Unkompiliertes `app.js` enthält `0` ES2020-Operatoren (`?.` / `??`) und `0` ES2022/2023-Methoden sowie einen geschützten `Element.prototype.replaceChildren`-Polyfill für Chromium `< 86`.
   - Native `<dialog>`-Overlays (`#filterModal`, `#detailModal`) besitzen Pointer-Fallback für Light-Dismiss.
   - Die fünf `div`-Overlays (`#addModal`, `#pinModal`, `#syncModal`, `#trailerModal`, `#magazineModal`) bleiben bewusst unverändert bis zur Geräteprüfung am Fernseher (`WL-8`).
-- **Service Worker (`sw.js` `v30`):**
-  - Network-First für `.css`/`.js` (`?v=30`).
+- **Service Worker (`sw.js` `v31`):**
+  - Network-First für `.css`/`.js` (`?v=31`).
   - Stale-While-Revalidate für Icons, Manifest und HTML-Shell.
   - `/sync` wird niemals aus dem Cache bedient (`updateViaCache: 'none'`, `RUNTIME_CACHE` LRU-Cap `180`).
 - **Datenschutz, Worker-Budget & GEO (`llms.txt`):**

@@ -29,7 +29,8 @@
 // v28 (Design-Runde WL-1..WL-7): Listen-Wechsel-Schutz mit Undo, einheitliches Deutsch, Suche-vs-Filter-Leerzustand, Zurueck-Link & Fokus, Einzahl, Sky-Hinweis ohne Mac-Kuerzel, 16px/48px & 320px Header
 // v29 (Session I Stitch Audit): Worker request-lokales Budget, Shared-Link-Isolation, ES2018/Legacy-WebView-Schutz, Daylight-Kontrast, Focus/Label-in-Name/ARIA, llms.txt
 // v30 (Mobbin M20): XSS-sichere DOM-<mark>-Suchtreffer-Hervorhebung in Kartentiteln (Dark & Daylight >= 4,5:1, ES2018)
-const CACHE_VERSION = 'v30';
+// v31 (Stitch Loop WCAG/Legacy): SC 2.5.3 Label-in-Name (Mini-Bar & Week-Strip), SC 1.4.13 Escape bei :focus-within, SC 4.1.2 aria-pressed auf Modal-.btn-shortlist, Obsidian-Fallbacks & Daylight-Kontrast
+const CACHE_VERSION = 'v31';
 const SHELL_CACHE = `watchlist-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `watchlist-runtime-${CACHE_VERSION}`;
 const MAX_RUNTIME_ENTRIES = 180;
@@ -44,9 +45,9 @@ async function trimCache(cache, maxEntries = MAX_RUNTIME_ENTRIES) {
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
-  './style.css?v=30',
-  './sync-merge.js?v=30',
-  './app.js?v=30',
+  './style.css?v=31',
+  './sync-merge.js?v=31',
+  './app.js?v=31',
   './manifest.json',
   './favicon-16.png',
   './favicon-32.png',
