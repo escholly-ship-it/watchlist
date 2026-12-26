@@ -298,7 +298,10 @@ test('CSS Legacy-WebView-, Daylight-Kontrast-, Focus-, Hover-Dismiss-Vertrag, ll
   assert.doesNotMatch(CSS_SRC, /:where\(/);
   assert.doesNotMatch(CSS_SRC, /backdrop-filter/);
   assert.match(CSS_SRC, /\.shortlist-remove:focus-visible/);
-  assert.match(CSS_SRC, /\.card\.is-hover-dismissed:hover:not\(:focus-within\)\s*\.card-quick-actions/);
+  assert.match(CSS_SRC, /\.card\.is-hover-dismissed:focus-within\s*\.card-quick-actions/);
+  assert.match(CSS_SRC, /\.card\.is-hover-dismissed:focus-within\s*\.card-overlay/);
+  assert.doesNotMatch(CSS_SRC, /#171f33|#131b2e|#222a3d/i);
+  assert.match(CSS_SRC, /html\[data-theme="light"\]\s+\.live-sec-btn\.on-list\s*\{[^}]*background:\s*#fef3c7;/);
   assert.match(CSS_SRC, /@supports selector\(:has\(\*\)\)/);
   assert.match(CSS_SRC, /@supports not \(container-type:\s*inline-size\)/);
 
@@ -403,4 +406,42 @@ test('Review-B Fixes: #sync=KEY&foo=1, magFeedback Cross-List-Epoch, LIFO-Anchor
   assert.match(CSS_SRC, /html\[data-theme="light"\]\s+\.btn-spot-add\.added\s*\{\s*background:\s*#15803d;/);
   // Prime-ID-Spiegel konsistent (119)
   assert.match(APP_SRC, /id:\s*'prime'.*tmdbIds:\s*\[9,\s*119,\s*2100\]/);
+});
+
+test('Stitch Loop WCAG/Legacy Fixes (v31): SC 2.5.3 Label-in-Name (Mini-Bar & Week-Strip), SC 1.4.13 Escape bei :focus-within, SC 4.1.2 Modal-.btn-shortlist aria-pressed', () => {
+  const ctx = createCtx({ stored: { watchlist_sync_key: 'k'.repeat(40) } });
+  const now = Date.now();
+  vm.runInContext(`
+    activeMainView = 'list';
+    items = [
+      { id: 'w1', tmdbId: 101, type: 'movie', title: 'Abendfilm', year: 2025, serviceId: 'ard', watched: false, shortlist: 0, addedAt: ${now}, updatedAt: ${now} },
+      { id: 'w2', tmdbId: 102, type: 'tv', title: 'Serientipp', year: 2024, serviceId: 'zdf', watched: true, shortlist: null, addedAt: ${now - 10 * 86400 * 1000}, updatedAt: ${now} },
+    ];
+    uiState.miniActive = { itemId: 'w1', tmdbId: 101, type: 'movie', title: 'Abendfilm', year: 2025, serviceId: 'ard', mode: 'watching' };
+  `, ctx);
+
+  // SC 2.5.3: Mini-Active-Bar aria-label enthaelt Eyebrow, Titel und Meta
+  ctx.renderMiniActiveBar();
+  const miniAria = ctx._getEl('miniActiveOpenBtn').getAttribute('aria-label');
+  assert.match(miniAria, /Weiter schauen/);
+  assert.match(miniAria, /Abendfilm/);
+  assert.match(miniAria, /ARD/);
+  assert.match(miniAria, /Film/);
+
+  // SC 2.5.3: Week-Strip-Karten enthalten sichtbare Status-Pill und Titel
+  ctx.renderWeekStrip();
+  const weekTrack = ctx._getEl('weekStripTrack');
+  assert.equal(weekTrack.children.length, 3);
+  assert.match(weekTrack.children[0].getAttribute('aria-label'), /^Neu Abendfilm öffnen$/);
+  assert.match(weekTrack.children[1].getAttribute('aria-label'), /^Gesehen Serientipp öffnen$/);
+
+  // SC 1.4.13: Escape-Handler erfasst .card:focus-within und focusout raeumt Klasse
+  assert.match(APP_SRC, /querySelectorAll\('\.card:hover, \.card:focus-within'\)/);
+  assert.match(APP_SRC, /addEventListener\('focusout', clearDismissed\)/);
+
+  // SC 4.1.2: Detail- und Magazin-Modal .btn-shortlist tragen aria-pressed
+  const detailShortMatch = APP_SRC.match(/<button class="btn-shortlist[^"]*" data-id="\$\{item\.id\}" aria-pressed="\$\{isOnShortlist\(item\.id\)\}"/);
+  const magShortMatch = APP_SRC.match(/<button class="btn-shortlist[^"]*" type="button" data-mag-modal-action="shortlist" data-mag-key="[^"]*" aria-pressed="\$\{onShort\}"/);
+  assert.ok(detailShortMatch, 'Detail-Modal .btn-shortlist braucht aria-pressed');
+  assert.ok(magShortMatch, 'Magazin-Modal .btn-shortlist braucht aria-pressed');
 });
