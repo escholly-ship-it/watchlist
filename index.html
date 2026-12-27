@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#000000" id="themeColorMeta">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https://image.tmdb.org data: https:; connect-src 'self' https://watchlist-sync.escholly.workers.dev; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com; manifest-src 'self' data: blob:; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' https://image.tmdb.org data: https:; connect-src 'self' https://watchlist-sync.escholly.workers.dev; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com; manifest-src 'self' data: blob:; object-src 'none'; base-uri 'self'">
   <script>
     (function() {
       try {
@@ -68,11 +68,8 @@
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
   <link rel="alternate" type="text/plain" href="llms.txt" title="LLMs">
-  <link rel="stylesheet" href="style.css?v=31">
+  <link rel="stylesheet" href="style.css?v=32">
 </head>
 <body>
   <div id="app">
@@ -206,6 +203,19 @@
             <p class="empty-sub">Tippe auf <strong>+</strong> um Filme und Serien hinzuzufügen</p>
             <button class="btn-empty-key" id="btnEmptySyncKey" type="button">🔑 Schon eine Liste? Link einfügen</button>
           </div>
+          <script>
+            // Ohne eigene Liste und ohne Listen-Link steht der Hinweis sofort da, statt erst nach app.js
+            // (72 KB). Dieselbe Frage beantwortet app.js in renderWatchlist() gleich noch einmal.
+            (function() {
+              try {
+                var liste = localStorage.getItem('watchlist_items');
+                if ((!liste || liste === '[]') && !localStorage.getItem('watchlist_sync_key')
+                  && !/[?&]key=|[#&]sync=/.test(location.search + location.hash)) {
+                  document.getElementById('emptyState').classList.remove('hidden');
+                }
+              } catch (e) {}
+            })();
+          </script>
         </main>
 
         <!-- Shortlist (ruhig unter dem Poster-Raster fuer First-Viewport-Fokus) -->
@@ -516,7 +526,7 @@
     </button>
   </div>
 
-  <script defer src="sync-merge.js?v=31"></script>
-  <script defer src="app.js?v=31"></script>
+  <script defer src="sync-merge.js?v=32"></script>
+  <script defer src="app.js?v=32"></script>
 </body>
 </html>
