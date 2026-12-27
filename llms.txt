@@ -20,5 +20,5 @@
 
 - Diese Seite und `llms.txt` enthalten keine Sync-Schluessel, keine Zugangsdaten, keine API-Keys und keine personenbezogenen Daten.
 - Geteilte Empfehlungslinks (`?share=<movie|tv>:<tmdbId>`) enthalten bewusst keinen `key=`-Parameter.
-- Private Synchronisationsdaten hinter `/sync`, `/magazine`, `/availability`, `/tmdb/*` und `/live-tv` erfordern einen gueltigen `X-API-Key`.
+- Private Synchronisationsdaten hinter `/sync`, `/magazine`, `/magazine/feedback`, `/magazine/refresh`, `/availability`, `/tmdb/*` und `/live-tv` erfordern einen gueltigen `X-API-Key`; administrative Endpunkte (`/magazine-build`, `/rebuild-taste`) erfordern zusaetzlich `ADMIN_KEY`.
 - Hinweis zu HTTP-Headern: GitHub Pages liefert statische Dateien ohne benutzerdefinierte Antwort-Header (`X-Content-Type-Options: nosniff` ist dort nicht konfigurierbar; Worker-JSON-Antworten setzen den Header explizit).
