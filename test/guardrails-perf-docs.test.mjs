@@ -25,7 +25,7 @@ const STITCH_DESIGN = read('.stitch/DESIGN.md');
 const LLMS = read('llms.txt');
 const GUARDRAILS_DOC = read('docs/CI-GUARDRAILS.md');
 
-test('Hygiene: einzelnes Lockfile, keine /Users/-Pfade, keine Alt-SDKs, keine Klartext-Secrets', () => {
+test('Hygiene: einzelnes Lockfile, keine Mac-Hostpfade, keine Alt-SDKs, keine Klartext-Secrets', () => {
   const lockCandidates = [
     'bun.lock', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock',
     'worker/bun.lock', 'worker/package-lock.json', 'worker/pnpm-lock.yaml', 'worker/yarn.lock',
@@ -39,7 +39,7 @@ test('Hygiene: einzelnes Lockfile, keine /Users/-Pfade, keine Alt-SDKs, keine Kl
     .filter((f) => !/\.(png|jpg|jpeg|webp|ico|gif)$/i.test(f));
 
   const hostPathNeedle = '/' + 'Users/';
-  const forbiddenSdks = ['google-generativeai', 'GEMINI_' + 'API_KEY', 'GOOGLE_' + 'API_KEY'];
+  const forbiddenSdks = ['google-' + 'generativeai', 'GEMINI_' + 'API_KEY', 'GOOGLE_' + 'API_KEY'];
   const secretPatterns = [
     new RegExp('hooks\\.slack\\.com/' + 'services/'),
     new RegExp('\\bgh' + 'p_[A-Za-z0-9]{20,}'),
@@ -201,4 +201,28 @@ test('Doku-Paritaet: DESIGN.md, .stitch/DESIGN.md, llms.txt & docs/CI-GUARDRAILS
 
   assert.match(GUARDRAILS_DOC, /39 \/ 42 = 92,9 %/);
   assert.match(GUARDRAILS_DOC, /scripts\/pruefen\.sh/);
+});
+
+test('Ladezeit: Schriften vom eigenen Server, Leer-Hinweis steht ohne app.js', () => {
+  const html = read('index.html');
+  const css = read('style.css');
+  assert.equal(/fonts\.(googleapis|gstatic)\.com/.test(html), false, 'index.html lädt wieder fremde Schriften');
+  const dateien = [...css.matchAll(/url\('(fonts\/[^']+\.woff2)'\)/g)].map((m) => m[1]);
+  assert.equal(dateien.length, 4);
+  for (const rel of dateien) assert.ok(fs.existsSync(path.join(ROOT, rel)), `Schriftdatei fehlt: ${rel}`);
+
+  const skript = html.match(/id="emptyState"[\s\S]*?<script>([\s\S]*?)<\/script>/)[1];
+  const sichtbar = (speicher, search = '', hash = '') => {
+    let weg = false;
+    const el = { classList: { remove: () => { weg = true; } } };
+    new Function('localStorage', 'location', 'document', skript)(
+      { getItem: (k) => (k in speicher ? speicher[k] : null) }, { search, hash }, { getElementById: () => el });
+    return weg;
+  };
+  assert.equal(sichtbar({}), true);
+  assert.equal(sichtbar({ watchlist_items: '[]' }), true);
+  assert.equal(sichtbar({ watchlist_items: '[{"id":1}]' }), false);
+  assert.equal(sichtbar({ watchlist_sync_key: 'x' }), false);
+  assert.equal(sichtbar({}, '?key=x'), false);
+  assert.equal(sichtbar({}, '', '#sync=x'), false);
 });
