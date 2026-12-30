@@ -174,14 +174,18 @@ self.addEventListener('fetch', (event) => {
   }
 
   // 4. Worker GET requests (/magazine) -> Network-First with runtime cache fallback for offline reading.
-  //    WL-33: /sync nie aus dem Cache — ein alter Server-Stand offline darf
-  //    nicht als aktuell gelten. Ohne respondWith geht die Anfrage ans Netz.
-  if (url.hostname.endsWith('.workers.dev') && url.pathname === '/sync') return;
+  //    WL-33 / v33: /sync und /family-overlap nie aus dem Cache — ein alter
+  //    Server-Stand oder fremde Familien-Daten duerfen nach Schluesselwechsel
+  //    oder offline nie ausgeliefert werden. Antworten mit private/no-store
+  //    werden ebenfalls nicht in RUNTIME_CACHE geschrieben.
+  if (url.hostname.endsWith('.workers.dev') && (url.pathname === '/sync' || url.pathname === '/family-overlap')) return;
   if (url.hostname.endsWith('.workers.dev')) {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response && response.ok) {
+          const cc = (response && response.headers && response.headers.get('Cache-Control')) || '';
+          const skipCache = /\b(no-store|private)\b/i.test(cc);
+          if (response && response.ok && !skipCache) {
             const copy = response.clone();
             caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy));
           }

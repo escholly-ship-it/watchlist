@@ -110,7 +110,7 @@ test('SW-, PWA- & Legacy-WebView-Invarianten: Cache-Paritaet, /sync-Bypass, U+FE
   const shellVers = [...shellBlock[1].matchAll(/\?v=(\d+)/g)].map((m) => m[1]);
   assert.ok(shellVers.length >= 3);
   assert.ok(shellVers.every((v) => v === ver), `APP_SHELL_ASSETS ?v= (${shellVers.join(',')}) != sw.js v${ver}`);
-  assert.match(SW, /url\.pathname === '\/sync'\)\s*return;/);
+  assert.match(SW, /url\.pathname === '\/sync' \|\| url\.pathname === '\/family-overlap'\)\)\s*return;/);
 
   assert.equal(MANIFEST.id, './');
   assert.equal(MANIFEST.start_url, './');

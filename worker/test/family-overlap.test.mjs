@@ -38,7 +38,7 @@ test('GET /family-overlap: lehnt fehlenden/falschen Key mit 401 ab', async () =>
   assert.equal(res.status, 401);
 });
 
-test('GET /family-overlap: berechnet Schnittmengen ohne Sync-Keys zu leaken und mit <= 10 KV-Reads', async () => {
+test('GET /family-overlap: berechnet Schnittmengen ohne Sync-Keys zu leaken (nur onCallerList, <= 12 KV-Reads)', async () => {
   const hOwner = await sha12(KEY_OWNER);
   const hB = await sha12(KEY_B);
   const hC = await sha12(KEY_C);
@@ -86,9 +86,67 @@ test('GET /family-overlap: berechnet Schnittmengen ohne Sync-Keys zu leaken und 
   assert.equal(second.count, 2);
   assert.deepEqual(second.others, ['Person B']);
   assert.equal(data.sharedPicks[0].tmdbId, 100);
-  assert.equal(data.sharedPicks.some((p) => p.tmdbId === 500), true);
+  assert.equal(data.sharedPicks.some((p) => p.tmdbId === 500), false);
   assert.equal(data.sharedPicks.some((p) => p.tmdbId === 400), false);
-  assert.ok(env.getKvGets() <= 10, `Zu viele KV-Reads: ${env.getKvGets()}`);
+  assert.ok(env.getKvGets() <= 12, `Zu viele KV-Reads: ${env.getKvGets()}`);
+});
+
+test('GET /family-overlap: erlaubter Nicht-Roster-Key erhaelt memberCount 1 und leere Arrays', async () => {
+  const KEY_EXT = 'e'.repeat(40);
+  const store = new Map([
+    ['config:sync_keys', [KEY_EXT]],
+    ['config:magazine_members', [KEY_B]],
+    [`watchlist:${KEY_OWNER}`, [{ id: 'm1', tmdbId: 100, type: 'movie', title: 'Privat', watched: false }]],
+    [`watchlist:${KEY_B}`, [{ id: 'b1', tmdbId: 100, type: 'movie', title: 'Privat', watched: false }]],
+  ]);
+  const env = makeEnv(store);
+  const res = await worker.fetch(
+    new Request('https://example.test/family-overlap', { headers: { 'X-API-Key': KEY_EXT } }),
+    env,
+    {},
+  );
+  assert.equal(res.status, 200);
+  const data = JSON.parse(await res.text());
+  assert.deepEqual(data, { memberCount: 1, overlaps: [], sharedPicks: [] });
+});
+
+test('GET /family-overlap: KV-Ausfall bei config:magazine_members liefert HTTP 503', async () => {
+  const env = {
+    OWNER_SYNC_KEY: KEY_OWNER,
+    API_KEY: KEY_OWNER,
+    ALLOWLIST_TTL_MS: 0,
+    WATCHLIST_KV: {
+      async get(key) {
+        if (key === 'config:magazine_members') throw new Error('KV down');
+        return null;
+      },
+      async put() {},
+      async delete() {},
+    },
+  };
+  const res = await worker.fetch(
+    new Request('https://example.test/family-overlap', { headers: { 'X-API-Key': KEY_OWNER } }),
+    env,
+    {},
+  );
+  assert.equal(res.status, 503);
+});
+
+test('GET /family-overlap: ignoriert Klartext-Sync-Key in config:family_labels (nur SHA-256-Hash)', async () => {
+  const store = new Map([
+    ['config:magazine_members', [KEY_B]],
+    ['config:family_labels', { [KEY_B]: 'KlartextNichtErlaubt' }],
+    [`watchlist:${KEY_OWNER}`, [{ id: 'm1', tmdbId: 77, type: 'movie', title: 'Test!', watched: false }]],
+    [`watchlist:${KEY_B}`, [{ id: 'b1', tmdbId: 77, type: 'movie', title: 'Test', watched: false }]],
+  ]);
+  const env = makeEnv(store);
+  const res = await worker.fetch(
+    new Request('https://example.test/family-overlap', { headers: { 'X-API-Key': KEY_OWNER } }),
+    env,
+    {},
+  );
+  const data = JSON.parse(await res.text());
+  assert.deepEqual(data.overlaps[0].others, ['Familie']);
 });
 
 test('GET /family-overlap: Fallback-Label ohne config:family_labels und 0 Overlaps bei disjunkten Listen', async () => {

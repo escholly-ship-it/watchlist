@@ -640,6 +640,15 @@ function restorePreviousSyncList(snapshot) {
   deletedItems = Array.isArray(snapshot.deletedItems) ? snapshot.deletedItems.map((it) => ({ ...it })) : [];
   magazine = snapshot.magazine || null;
   activeMagProvider = snapshot.activeMagProvider || 'all';
+  if (snapshot.familyOverlap) {
+    indexFamilyOverlap(snapshot.familyOverlap);
+    lsSet(FAMILY_OVERLAP_KEY, JSON.stringify(snapshot.familyOverlap));
+  } else {
+    indexFamilyOverlap(null);
+    lsRemove(FAMILY_OVERLAP_KEY);
+  }
+  if (tonightMood === 'shared' && familyOverlapMap.size === 0) tonightMood = 'all';
+  if (activeListOccasion === 'shared' && familyOverlapMap.size === 0) activeListOccasion = 'all';
   lsSet('watchlist_sync_key', SYNC_KEY);
   if (snapshot.unsent != null) lsSet(UNSENT_KEY, snapshot.unsent);
   else lsRemove(UNSENT_KEY);
@@ -677,6 +686,10 @@ async function applySyncKey(rawInput, opts = {}) {
         deletedItems: deletedItems.map((it) => ({ ...it })),
         magazine,
         activeMagProvider,
+        familyOverlap: {
+          overlaps: familyOverlaps.map((o) => ({ ...o, others: Array.isArray(o.others) ? [...o.others] : [] })),
+          sharedPicks: familySharedPicks.map((p) => ({ ...p, others: Array.isArray(p.others) ? [...p.others] : [] })),
+        },
         unsent: lsGet(UNSENT_KEY),
       }
     : null;
@@ -693,6 +706,10 @@ async function applySyncKey(rawInput, opts = {}) {
     deletedItems = [];
     magazine = null;
     activeMagProvider = 'all';
+    indexFamilyOverlap(null);
+    lsRemove(FAMILY_OVERLAP_KEY);
+    if (tonightMood === 'shared') tonightMood = 'all';
+    if (activeListOccasion === 'shared') activeListOccasion = 'all';
     lsRemove(UNSENT_KEY);
     saveItemsLocal();
   }
@@ -732,6 +749,7 @@ async function applySyncKey(rawInput, opts = {}) {
     if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return;
     await fetchMagazine();
     if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return;
+    fetchFamilyOverlap();
     renderMagazinePill();
     showAutoAddToast(`✓ Liste geladen (${items.length} Titel)`, 'success');
   } else {
@@ -2353,7 +2371,7 @@ function overlapItemKeyLocal(item) {
   const type = item.type === 'tv' ? 'tv' : 'movie';
   const tmdbId = Number(item.tmdbId || item.tmdb_id || 0);
   if (tmdbId > 0) return `${type}:${tmdbId}`;
-  const title = String(item.title || '').trim().toLowerCase().replace(/[^a-z0-9äöüß]+/gi, ' ');
+  const title = String(item.title || '').trim().toLowerCase().replace(/[^a-z0-9äöüß]+/gi, ' ').trim();
   return title ? `${type}:t:${title}` : '';
 }
 
