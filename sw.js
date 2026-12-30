@@ -31,7 +31,8 @@
 // v30 (Mobbin M20): XSS-sichere DOM-<mark>-Suchtreffer-Hervorhebung in Kartentiteln (Dark & Daylight >= 4,5:1, ES2018)
 // v31 (Stitch Loop WCAG/Legacy): SC 2.5.3 Label-in-Name (Mini-Bar & Week-Strip), SC 1.4.13 Escape bei :focus-within, SC 4.1.2 aria-pressed auf Modal-.btn-shortlist, Obsidian-Fallbacks & Daylight-Kontrast
 // v32 (Ladezeit): Schriften vom eigenen Server, Leer-Hinweis steht im HTML statt erst nach app.js
-const CACHE_VERSION = 'v32';
+// v33 (Couch-Abend P1-P3): Ruhige Kopfzeile mit Mehr-Menü, 3 Haupt-Tabs (Live & 20:15 gebündelt), Gemeinsam-Schnittmenge & 3-Vorschläge-Abendwahl
+const CACHE_VERSION = 'v33';
 const SHELL_CACHE = `watchlist-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `watchlist-runtime-${CACHE_VERSION}`;
 const MAX_RUNTIME_ENTRIES = 180;
@@ -46,9 +47,9 @@ async function trimCache(cache, maxEntries = MAX_RUNTIME_ENTRIES) {
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
-  './style.css?v=32',
-  './sync-merge.js?v=32',
-  './app.js?v=32',
+  './style.css?v=33',
+  './sync-merge.js?v=33',
+  './app.js?v=33',
   './manifest.json',
   './favicon-16.png',
   './favicon-32.png',

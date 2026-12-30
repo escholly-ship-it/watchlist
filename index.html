@@ -69,7 +69,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="alternate" type="text/plain" href="llms.txt" title="LLMs">
-  <link rel="stylesheet" href="style.css?v=32">
+  <link rel="stylesheet" href="style.css?v=33">
 </head>
 <body>
   <div id="app">
@@ -88,20 +88,54 @@
         <button class="btn-key btn-search-expand" id="btnSearchExpand" type="button" aria-label="Suche öffnen" aria-expanded="false" aria-controls="headerSearch" title="Suche öffnen">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         </button>
-        <button class="btn-key hidden" id="btnInstallPwa" aria-label="App installieren" title="Als App installieren">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        </button>
-        <button class="btn-key btn-theme-toggle" id="btnThemeToggle" type="button" aria-label="Hell oder Dunkel umschalten" aria-pressed="false" title="Hell / Dunkel umschalten">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg>
-        </button>
-        <button class="btn-key" id="btnSyncKey" aria-label="Liste verbinden" title="Liste verbinden">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+        <button class="btn-key btn-more-menu" id="btnMoreMenu" type="button" aria-label="Einstellungen und mehr" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu" title="Mehr">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
         </button>
         <button class="btn-add" id="btnAdd" aria-label="Hinzufügen">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         </button>
       </div>
     </header>
+
+    <!-- Kompaktes Überlaufmenü für seltene Einstellungen (ruhige Kopfzeile) -->
+    <dialog class="more-menu-dialog" id="moreMenu" closedby="any" aria-labelledby="moreMenuTitle">
+      <div class="more-menu-panel" role="menu">
+        <div class="more-menu-head">
+          <h2 id="moreMenuTitle">Mehr</h2>
+          <button type="button" class="modal-close more-menu-close" id="moreMenuClose" aria-label="Menü schließen">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <button class="more-menu-item" id="btnThemeToggle" role="menuitem" type="button" aria-pressed="false" title="Hell / Dunkel umschalten">
+          <svg class="more-menu-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg>
+          <span class="more-menu-copy">
+            <span class="more-menu-lbl">Erscheinungsbild</span>
+            <span class="more-menu-val" id="themeToggleState">Dunkel</span>
+          </span>
+        </button>
+        <button class="more-menu-item" id="btnListDensity" role="menuitem" type="button" aria-pressed="false" aria-label="Ansicht zwischen Poster und Kompakt-Liste umschalten">
+          <svg class="more-menu-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="6" rx="1"/><rect x="14" y="14" width="7" height="6" rx="1"/></svg>
+          <span class="more-menu-copy">
+            <span class="more-menu-lbl">Ansicht</span>
+            <span class="more-menu-val" id="densityToggleState">Poster</span>
+          </span>
+        </button>
+        <button class="more-menu-item" id="btnSyncKey" role="menuitem" type="button" aria-label="Liste verbinden" title="Liste verbinden">
+          <svg class="more-menu-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+          <span class="more-menu-copy">
+            <span class="more-menu-lbl">Liste verbinden</span>
+            <span class="more-menu-val" id="syncKeyMenuState">Gerät verknüpfen</span>
+          </span>
+        </button>
+        <button class="more-menu-item hidden" id="btnInstallPwa" role="menuitem" type="button" aria-label="App installieren" title="Als App installieren">
+          <svg class="more-menu-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span class="more-menu-copy">
+            <span class="more-menu-lbl">Als App speichern</span>
+            <span class="more-menu-val">Startbildschirm</span>
+          </span>
+        </button>
+      </div>
+    </dialog>
 
     <!-- WL-38: Offline-Streifen unter der Kopfzeile, Kopfzeile bleibt unveraendert -->
     <div class="offline-strip hidden" id="offlineBadge" role="status" aria-live="polite">
@@ -115,7 +149,7 @@
       <button class="sync-banner-btn" id="syncBannerBtn" type="button">Erneut versuchen</button>
     </div>
 
-    <!-- Navigation & Kompakt-Kopf (V1: 4 direkte Rubrik-Tabs: Liste | Für dich | Live | 20:15) -->
+    <!-- Navigation: 3 ruhige Haupt-Tabs (Liste | Für dich | Live & 20:15) -->
     <div class="pill-row" id="pillRow">
       <div class="view-switcher" id="viewSwitcher" role="tablist" aria-label="Ansicht wählen">
         <button class="view-tab active" id="tabList" role="tab" aria-selected="true" data-view="list" type="button">
@@ -129,12 +163,8 @@
         </button>
         <button class="view-tab" id="tabLiveNow" role="tab" aria-selected="false" data-view="live" type="button">
           <span class="live-tab-dot" aria-hidden="true"></span>
-          <span>Live</span>
+          <span class="tab-lbl-desktop">Live &amp; 20:15</span><span class="tab-lbl-mobile">TV-Abend</span>
           <span class="view-tab-badge hidden" id="tabLiveCount"></span>
-        </button>
-        <button class="view-tab" id="tabLivePrime" role="tab" aria-selected="false" data-view="primetime" type="button">
-          <span>20:15</span>
-          <span class="view-tab-badge hidden" id="tabPrimeCount"></span>
         </button>
       </div>
       <button class="pill" id="pillFilter" aria-haspopup="dialog" type="button">
@@ -161,11 +191,14 @@
           <div class="tonight-focus-card" id="tonightFocusCard"></div>
         </section>
 
-        <!-- R2b Anlass- & Dichte-Leiste direkt unter dem Abend-Tipp -->
+        <!-- R2b Anlass-Leiste direkt unter der Abendwahl -->
         <div class="occasion-strip" id="occasionStrip" role="group" aria-label="Schnellwahl Meine Liste">
           <div class="occasion-strip-pills">
             <button class="occ-btn" type="button" data-list-occ="all" aria-pressed="true">
               <span class="occ-lbl">Alle</span>
+            </button>
+            <button class="occ-btn hidden" type="button" data-list-occ="shared" id="occSharedBtn" aria-pressed="false">
+              <span class="occ-lbl">Gemeinsam</span>
             </button>
             <button class="occ-btn" type="button" data-list-occ="shortlist" aria-pressed="false">
               <span class="occ-lbl">★ Shortlist</span>
@@ -185,7 +218,6 @@
           </div>
           <div class="occasion-strip-actions">
             <button class="occ-density-btn btn-filter-mob" id="btnFilterMob" type="button" aria-label="Filter öffnen" aria-haspopup="dialog" title="Filter öffnen">Filter</button>
-            <button class="occ-density-btn" id="btnListDensity" type="button" aria-pressed="false" aria-label="Ansicht zwischen Poster und Kompakt-Liste umschalten">Liste</button>
           </div>
         </div>
 
@@ -508,15 +540,14 @@
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
       <span class="scroll-top-label" id="scrollTopLabel">Oben</span>
     </button>
-    <!-- R2b Daumen-Bottom-Dock (< 760px) -->
+    <!-- Daumen-Bottom-Dock (< 640px): 3 ruhige Ziele + Plus -->
     <nav class="mobile-bottom-dock" id="mobileBottomDock" aria-label="Mobile Navigation">
       <button class="dock-tab active" type="button" data-dock-view="list" aria-pressed="true">Liste</button>
       <button class="dock-tab" type="button" data-dock-view="discover" aria-pressed="false">Für dich</button>
       <button class="dock-plus" id="btnDockAdd" type="button" aria-label="Titel schnell merken">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
       </button>
-      <button class="dock-tab" type="button" data-dock-view="live" aria-pressed="false">Live</button>
-      <button class="dock-tab" type="button" data-dock-view="primetime" aria-pressed="false">20:15</button>
+      <button class="dock-tab" type="button" data-dock-view="live" aria-pressed="false">TV-Abend</button>
     </nav>
 
     <!-- Turo/Instagram Mobile Floating Quick-Jump Pill (Mobbin #422 M3) -->
@@ -526,7 +557,7 @@
     </button>
   </div>
 
-  <script defer src="sync-merge.js?v=32"></script>
-  <script defer src="app.js?v=32"></script>
+  <script defer src="sync-merge.js?v=33"></script>
+  <script defer src="app.js?v=33"></script>
 </body>
 </html>

@@ -63,6 +63,7 @@ test('Hygiene: einzelnes Lockfile, keine Mac-Hostpfade, keine Alt-SDKs, keine Kl
 
 test('Sicherheit & Konfiguration: Worker-Routen-Allowlist, keine Debug-Routen, Wrangler Free-Tier & server.js Header', () => {
   const allowedRoutes = [
+    'GET /family-overlap',
     'GET /live-tv',
     'GET /magazine',
     'GET /sync',
