@@ -31,7 +31,8 @@
 // v30 (Mobbin M20): XSS-sichere DOM-<mark>-Suchtreffer-Hervorhebung in Kartentiteln (Dark & Daylight >= 4,5:1, ES2018)
 // v31 (Stitch Loop WCAG/Legacy): SC 2.5.3 Label-in-Name (Mini-Bar & Week-Strip), SC 1.4.13 Escape bei :focus-within, SC 4.1.2 aria-pressed auf Modal-.btn-shortlist, Obsidian-Fallbacks & Daylight-Kontrast
 // v32 (Ladezeit): Schriften vom eigenen Server, Leer-Hinweis steht im HTML statt erst nach app.js
-const CACHE_VERSION = 'v32';
+// v33 (Couch-Abend P1-P3): Ruhige Kopfzeile mit Mehr-Menü, 3 Haupt-Tabs (Live & 20:15 gebündelt), Gemeinsam-Schnittmenge & 3-Vorschläge-Abendwahl
+const CACHE_VERSION = 'v33';
 const SHELL_CACHE = `watchlist-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `watchlist-runtime-${CACHE_VERSION}`;
 const MAX_RUNTIME_ENTRIES = 180;
@@ -46,9 +47,9 @@ async function trimCache(cache, maxEntries = MAX_RUNTIME_ENTRIES) {
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
-  './style.css?v=32',
-  './sync-merge.js?v=32',
-  './app.js?v=32',
+  './style.css?v=33',
+  './sync-merge.js?v=33',
+  './app.js?v=33',
   './manifest.json',
   './favicon-16.png',
   './favicon-32.png',
@@ -173,14 +174,18 @@ self.addEventListener('fetch', (event) => {
   }
 
   // 4. Worker GET requests (/magazine) -> Network-First with runtime cache fallback for offline reading.
-  //    WL-33: /sync nie aus dem Cache — ein alter Server-Stand offline darf
-  //    nicht als aktuell gelten. Ohne respondWith geht die Anfrage ans Netz.
-  if (url.hostname.endsWith('.workers.dev') && url.pathname === '/sync') return;
+  //    WL-33 / v33: /sync und /family-overlap nie aus dem Cache — ein alter
+  //    Server-Stand oder fremde Familien-Daten duerfen nach Schluesselwechsel
+  //    oder offline nie ausgeliefert werden. Antworten mit private/no-store
+  //    werden ebenfalls nicht in RUNTIME_CACHE geschrieben.
+  if (url.hostname.endsWith('.workers.dev') && (url.pathname === '/sync' || url.pathname === '/family-overlap')) return;
   if (url.hostname.endsWith('.workers.dev')) {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response && response.ok) {
+          const cc = (response && response.headers && response.headers.get('Cache-Control')) || '';
+          const skipCache = /\b(no-store|private)\b/i.test(cc);
+          if (response && response.ok && !skipCache) {
             const copy = response.clone();
             caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy));
           }

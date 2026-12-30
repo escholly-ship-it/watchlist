@@ -263,6 +263,7 @@ const DAILY_BUILD_CRON_SLOTS = {
 };
 
 const MAGAZINE_ROSTER_KEY = 'config:magazine_members';
+const FAMILY_LABELS_KEY = 'config:family_labels';
 const TEST_SYNC_KEY = 'a'.repeat(40);
 
 const FREE_TIER_SUBREQUEST_LIMIT = 48;
@@ -433,6 +434,10 @@ export default {
     if (url.pathname === '/live-tv' && request.method === 'GET') {
       budget.tmdbCeiling = LIVE_TV_TMDB_MAX;
       return handleLiveTv(env, url, budget);
+    }
+
+    if (url.pathname === '/family-overlap' && request.method === 'GET') {
+      return handleFamilyOverlap(env, apiKey, budget);
     }
 
     if (url.pathname === '/magazine/feedback' && request.method === 'POST') {
@@ -612,11 +617,134 @@ async function handleMagazineBuild(request, env, ctx, url, budget = createBudget
   return jsonResponse(result);
 }
 
-function jsonResponse(data, status = 200) {
+function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data, null, 2), {
     status,
-    headers: { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff', ...CORS_HEADERS },
+    headers: { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff', ...CORS_HEADERS, ...extraHeaders },
   });
+}
+
+function overlapItemKey(item) {
+  if (!item || typeof item !== 'object') return '';
+  const type = item.type === 'tv' ? 'tv' : 'movie';
+  const tmdbId = Number(item.tmdbId || item.tmdb_id || 0);
+  if (Number.isFinite(tmdbId) && tmdbId > 0) return `${type}:${tmdbId}`;
+  const title = String(item.title || '').trim().toLowerCase().replace(/[^a-z0-9äöüß]+/gi, ' ').trim();
+  return title ? `${type}:t:${title}` : '';
+}
+
+async function handleFamilyOverlap(env, callerKey, budget = null) {
+  const noStore = { 'Cache-Control': 'private, no-store' };
+  let extraKeys = [];
+  try {
+    const rawRoster = await kvGet(env, MAGAZINE_ROSTER_KEY, 'json', budget);
+    if (Array.isArray(rawRoster)) {
+      extraKeys = rawRoster.filter((k) =>
+        typeof k === 'string' &&
+        k.length >= MIN_KEY_LENGTH &&
+        k !== env.OWNER_SYNC_KEY &&
+        k !== TEST_SYNC_KEY,
+      );
+    }
+  } catch (_) {
+    return jsonResponse({ error: 'Storage temporarily unavailable' }, 503, noStore);
+  }
+  const memberKeys = Array.from(new Set(
+    [env.OWNER_SYNC_KEY, ...extraKeys].filter((k) => typeof k === 'string' && k.length >= MIN_KEY_LENGTH && k !== TEST_SYNC_KEY),
+  )).slice(0, 8);
+  if (!memberKeys.includes(callerKey)) {
+    return jsonResponse({ memberCount: 1, overlaps: [], sharedPicks: [] }, 200, noStore);
+  }
+
+  let labelsMap = {};
+  try {
+    const rawLabels = await kvGet(env, FAMILY_LABELS_KEY, 'json', budget);
+    if (rawLabels && typeof rawLabels === 'object' && !Array.isArray(rawLabels)) {
+      labelsMap = rawLabels;
+    }
+  } catch (_) {
+    labelsMap = {};
+  }
+
+  const members = await Promise.all(memberKeys.map(async (memberKey) => {
+    const hash = await nutzungPseudonym(memberKey);
+    const rawLabel = typeof labelsMap[hash] === 'string' ? labelsMap[hash].trim() : '';
+    const label = rawLabel ? rawLabel.slice(0, 24) : 'Familie';
+    let list = [];
+    if (canSpendSubrequest(budget, 'kv')) {
+      try {
+        const stored = await kvGet(env, `watchlist:${memberKey}`, 'json', budget);
+        list = Array.isArray(stored) ? liveItems(stored) : [];
+      } catch (_) {
+        list = [];
+      }
+    }
+    return { isCaller: memberKey === callerKey, label, items: list.filter((it) => !it.watched) };
+  }));
+
+  const byKey = new Map();
+  for (const member of members) {
+    const seenInMember = new Set();
+    for (const item of member.items) {
+      const key = overlapItemKey(item);
+      if (!key || seenInMember.has(key)) continue;
+      seenInMember.add(key);
+      let entry = byKey.get(key);
+      if (!entry) {
+        entry = { key, item, count: 0, others: [], onCallerList: false };
+        byKey.set(key, entry);
+      }
+      entry.count++;
+      if (member.isCaller) {
+        entry.onCallerList = true;
+        entry.item = item;
+      } else if (!entry.others.includes(member.label)) {
+        entry.others.push(member.label);
+      }
+    }
+  }
+
+  const overlaps = [];
+  const sharedCandidates = [];
+  for (const entry of byKey.values()) {
+    if (entry.count < 2 || !entry.onCallerList || entry.others.length === 0) continue;
+    const it = entry.item;
+    const tmdbId = Number(it.tmdbId || it.tmdb_id || 0) || 0;
+    const type = it.type === 'tv' ? 'tv' : 'movie';
+    overlaps.push({
+      key: entry.key,
+      tmdbId,
+      type,
+      count: entry.count,
+      others: entry.others,
+    });
+    sharedCandidates.push({
+      id: it.id || `${type}-${tmdbId || entry.key}`,
+      tmdbId,
+      type,
+      title: String(it.title || '').slice(0, 140),
+      year: it.year || '',
+      poster: it.poster || it.poster_path || null,
+      rating: typeof it.rating === 'number' ? it.rating : (Number(it.rating) || null),
+      runtime: typeof it.runtime === 'number' ? it.runtime : (Number(it.runtime) || null),
+      serviceId: typeof it.serviceId === 'string' ? it.serviceId : null,
+      genres: Array.isArray(it.genres) ? it.genres.slice(0, 4) : [],
+      count: entry.count,
+      others: entry.others,
+      onCallerList: true,
+    });
+  }
+
+  sharedCandidates.sort((a, b) => {
+    if (b.count !== a.count) return b.count - a.count;
+    return (Number(b.rating) || 0) - (Number(a.rating) || 0);
+  });
+
+  return jsonResponse({
+    memberCount: members.length,
+    overlaps,
+    sharedPicks: sharedCandidates.slice(0, 12),
+  }, 200, noStore);
 }
 
 // ─────────────────────────────────────────────────────────────────────────

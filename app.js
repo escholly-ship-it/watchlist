@@ -358,6 +358,13 @@ const $miniActiveCloseBtn = document.getElementById('miniActiveCloseBtn');
 const $btnThemeToggle = document.getElementById('btnThemeToggle');
 const $btnFilterMob = document.getElementById('btnFilterMob');
 const $btnListDensity = document.getElementById('btnListDensity');
+const $btnMoreMenu = document.getElementById('btnMoreMenu');
+const $moreMenu = document.getElementById('moreMenu');
+const $moreMenuClose = document.getElementById('moreMenuClose');
+const $themeToggleState = document.getElementById('themeToggleState');
+const $densityToggleState = document.getElementById('densityToggleState');
+const $syncKeyMenuState = document.getElementById('syncKeyMenuState');
+const $occSharedBtn = document.getElementById('occSharedBtn');
 const $activeFilterChips = document.getElementById('activeFilterChips');
 const $mobileBottomDock = document.getElementById('mobileBottomDock');
 const $btnDockAdd = document.getElementById('btnDockAdd');
@@ -407,6 +414,9 @@ function applyTheme(theme = getActiveTheme()) {
     $btnThemeToggle.setAttribute('aria-pressed', String(isLight));
     $btnThemeToggle.title = isLight ? 'Zum Obsidian-Dunkelmodus wechseln' : 'Zum Tageslicht-Modus wechseln';
   }
+  if ($themeToggleState) {
+    $themeToggleState.textContent = isLight ? 'Hell' : 'Dunkel';
+  }
 }
 
 function toggleTheme() {
@@ -421,7 +431,11 @@ function applyListDensity() {
   if ($seenGrid) $seenGrid.classList.toggle('is-compact', compact);
   if ($btnListDensity) {
     $btnListDensity.setAttribute('aria-pressed', String(compact));
-    $btnListDensity.textContent = compact ? 'Poster' : 'Liste';
+    if ($densityToggleState) {
+      $densityToggleState.textContent = compact ? 'Liste' : 'Poster';
+    } else {
+      $btnListDensity.textContent = compact ? 'Poster' : 'Liste';
+    }
     $btnListDensity.title = compact ? 'Zur Poster-Wand wechseln' : 'Zur Kompakt-Liste wechseln';
   }
 }
@@ -524,15 +538,17 @@ async function init() {
   registerServiceWorker();
   setupOfflineAndInstallUi();
   loadItemsLocal();
+  loadFamilyOverlapLocal();
   updateSyncKeyUi();
   firstSyncPending = SYNC_ENABLED && items.length === 0;
   renderFilterBar();
   renderShortlist();
   renderWatchlist();
   bindEvents();
-  // WL-41: Magazin & Live-TV parallel zu Pull und Neupruefung holen (unabhaengig von der Liste)
+  // WL-41: Magazin, Live-TV & Familien-Schnittmenge parallel holen (unabhaengig von der Liste)
   const magazineReady = fetchMagazine();
   const liveTvReady = fetchLiveTv();
+  fetchFamilyOverlap();
   // Fremden Listen-Link (?key=/#sync=) und ?add= sofort abfragen, nicht erst nach Netzwerk-Pull
   const autoAdd = getAutoAddParams();
   if (pendingSharedSyncKey) {
@@ -564,6 +580,9 @@ function updateSyncKeyUi() {
   if ($btnSyncKey) {
     $btnSyncKey.classList.toggle('has-key', SYNC_ENABLED);
     $btnSyncKey.title = SYNC_ENABLED ? 'Listen-Link aktiv (klicken zum Verwalten)' : 'Noch keine Liste verbunden — Link einfügen';
+  }
+  if ($syncKeyMenuState) {
+    $syncKeyMenuState.textContent = SYNC_ENABLED ? 'Aktiv' : 'Gerät verknüpfen';
   }
   if ($btnEmptySyncKey) {
     $btnEmptySyncKey.classList.toggle('hidden', SYNC_ENABLED);
@@ -621,6 +640,15 @@ function restorePreviousSyncList(snapshot) {
   deletedItems = Array.isArray(snapshot.deletedItems) ? snapshot.deletedItems.map((it) => ({ ...it })) : [];
   magazine = snapshot.magazine || null;
   activeMagProvider = snapshot.activeMagProvider || 'all';
+  if (snapshot.familyOverlap) {
+    indexFamilyOverlap(snapshot.familyOverlap);
+    lsSet(FAMILY_OVERLAP_KEY, JSON.stringify(snapshot.familyOverlap));
+  } else {
+    indexFamilyOverlap(null);
+    lsRemove(FAMILY_OVERLAP_KEY);
+  }
+  if (tonightMood === 'shared' && familyOverlapMap.size === 0) tonightMood = 'all';
+  if (activeListOccasion === 'shared' && familyOverlapMap.size === 0) activeListOccasion = 'all';
   lsSet('watchlist_sync_key', SYNC_KEY);
   if (snapshot.unsent != null) lsSet(UNSENT_KEY, snapshot.unsent);
   else lsRemove(UNSENT_KEY);
@@ -658,6 +686,10 @@ async function applySyncKey(rawInput, opts = {}) {
         deletedItems: deletedItems.map((it) => ({ ...it })),
         magazine,
         activeMagProvider,
+        familyOverlap: {
+          overlaps: familyOverlaps.map((o) => ({ ...o, others: Array.isArray(o.others) ? [...o.others] : [] })),
+          sharedPicks: familySharedPicks.map((p) => ({ ...p, others: Array.isArray(p.others) ? [...p.others] : [] })),
+        },
         unsent: lsGet(UNSENT_KEY),
       }
     : null;
@@ -674,6 +706,10 @@ async function applySyncKey(rawInput, opts = {}) {
     deletedItems = [];
     magazine = null;
     activeMagProvider = 'all';
+    indexFamilyOverlap(null);
+    lsRemove(FAMILY_OVERLAP_KEY);
+    if (tonightMood === 'shared') tonightMood = 'all';
+    if (activeListOccasion === 'shared') activeListOccasion = 'all';
     lsRemove(UNSENT_KEY);
     saveItemsLocal();
   }
@@ -713,6 +749,7 @@ async function applySyncKey(rawInput, opts = {}) {
     if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return;
     await fetchMagazine();
     if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return;
+    fetchFamilyOverlap();
     renderMagazinePill();
     showAutoAddToast(`✓ Liste geladen (${items.length} Titel)`, 'success');
   } else {
@@ -2066,6 +2103,8 @@ function getFilteredWatchlistItems() {
 
   if (activeListOccasion === 'shortlist') {
     filtered = filtered.filter(i => isOnShortlist(i.id));
+  } else if (activeListOccasion === 'shared') {
+    filtered = filtered.filter(i => !!getOverlapForItem(i));
   } else if (activeListOccasion === 'mediathek') {
     filtered = filtered.filter(i => FREE_SERVICE_IDS.has(i.serviceId));
   } else if (activeListOccasion === 'top') {
@@ -2327,10 +2366,105 @@ function matchesQuickSearch(item, queryLower) {
   });
 }
 
-function getTonightCandidates() {
+function overlapItemKeyLocal(item) {
+  if (!item || typeof item !== 'object') return '';
+  const type = item.type === 'tv' ? 'tv' : 'movie';
+  const tmdbId = Number(item.tmdbId || item.tmdb_id || 0);
+  if (tmdbId > 0) return `${type}:${tmdbId}`;
+  const title = String(item.title || '').trim().toLowerCase().replace(/[^a-z0-9äöüß]+/gi, ' ').trim();
+  return title ? `${type}:t:${title}` : '';
+}
+
+const FAMILY_OVERLAP_URL = `${WORKER_BASE}/family-overlap`;
+const FAMILY_OVERLAP_KEY = 'watchlist_family_overlap_v1';
+let familyOverlaps = [];
+let familyOverlapMap = new Map();
+let familySharedPicks = [];
+let tonightMood = 'all'; // 'all' | 'shared' | 'short' | 'light' | 'tense' | 'free'
+let liveSubMode = 'live'; // 'live' | 'primetime'
+let liveSubModeManual = false;
+
+function indexFamilyOverlap(data) {
+  familyOverlaps = (data && Array.isArray(data.overlaps)) ? data.overlaps : [];
+  familySharedPicks = (data && Array.isArray(data.sharedPicks)) ? data.sharedPicks : [];
+  const nextMap = new Map();
+  for (let i = 0; i < familyOverlaps.length; i++) {
+    const entry = familyOverlaps[i];
+    if (entry && entry.key) nextMap.set(entry.key, entry);
+  }
+  familyOverlapMap = nextMap;
+  syncSharedOccasionButton();
+}
+
+function loadFamilyOverlapLocal() {
+  try {
+    const raw = lsGet(FAMILY_OVERLAP_KEY);
+    if (!raw) return;
+    indexFamilyOverlap(JSON.parse(raw));
+  } catch (_) {}
+}
+
+function getOverlapForItem(item) {
+  const key = overlapItemKeyLocal(item);
+  return key ? (familyOverlapMap.get(key) || null) : null;
+}
+
+function formatSharedLabel(overlap) {
+  if (!overlap || !Array.isArray(overlap.others) || overlap.others.length === 0) return 'Gemeinsam';
+  const names = overlap.others.slice(0, 2).join(' & ');
+  return overlap.others.length > 2 ? `Mit ${names} +${overlap.others.length - 2}` : `Mit ${names}`;
+}
+
+function syncSharedOccasionButton() {
+  if (!$occSharedBtn) return;
+  let sharedCount = 0;
+  for (let i = 0; i < items.length; i++) {
+    if (!items[i].watched && getOverlapForItem(items[i])) sharedCount++;
+  }
+  $occSharedBtn.classList.toggle('hidden', sharedCount === 0);
+  const lbl = $occSharedBtn.querySelector ? $occSharedBtn.querySelector('.occ-lbl') : null;
+  if (lbl) lbl.textContent = sharedCount > 0 ? `Gemeinsam (${sharedCount})` : 'Gemeinsam';
+}
+
+async function fetchFamilyOverlap() {
+  if (!SYNC_ENABLED) return null;
+  const reqKey = SYNC_KEY;
+  const reqEpoch = syncSwitchEpoch;
+  try {
+    const res = await fetchT(FAMILY_OVERLAP_URL, { headers: { 'X-API-Key': reqKey }, cache: 'no-store' });
+    if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY || !res.ok) return null;
+    const data = await res.json();
+    if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY || !data) return null;
+    lsSet(FAMILY_OVERLAP_KEY, JSON.stringify(data));
+    indexFamilyOverlap(data);
+    renderTonightFocus();
+    if (activeMainView === 'list') renderWatchlist();
+    return data;
+  } catch (_) {
+    return null;
+  }
+}
+
+function getTonightCandidates(mood) {
+  const activeMoodKey = mood || tonightMood || 'all';
   const openItems = items.filter(i => !i.watched);
   if (openItems.length === 0) return [];
-  return [...openItems].sort((a, b) => {
+  let pool = openItems;
+  if (activeMoodKey === 'shared') {
+    pool = openItems.filter(i => !!getOverlapForItem(i));
+  } else if (activeMoodKey === 'short') {
+    pool = openItems.filter(i => (Number(i.runtime) || 0) > 0 && Number(i.runtime) <= 105);
+  } else if (activeMoodKey === 'light') {
+    pool = openItems.filter(i => matchesMoodFacet(i, 'light'));
+  } else if (activeMoodKey === 'tense') {
+    pool = openItems.filter(i => matchesMoodFacet(i, 'tense'));
+  } else if (activeMoodKey === 'free') {
+    pool = openItems.filter(i => FREE_SERVICE_IDS.has(i.serviceId));
+  }
+  return [...pool].sort((a, b) => {
+    const aShared = getOverlapForItem(a) ? 1 : 0;
+    const bShared = getOverlapForItem(b) ? 1 : 0;
+    if (bShared !== aShared) return bShared - aShared;
     const aShort = isOnShortlist(a.id) ? 1 : 0;
     const bShort = isOnShortlist(b.id) ? 1 : 0;
     if (bShort !== aShort) return bShort - aShort;
@@ -2391,6 +2525,8 @@ function renderActiveFilterChips() {
   }
   if (activeListOccasion === 'shortlist') {
     chips.push({ label: '★ Shortlist', clear: () => { activeListOccasion = 'all'; } });
+  } else if (activeListOccasion === 'shared') {
+    chips.push({ label: 'Gemeinsam', clear: () => { activeListOccasion = 'all'; } });
   } else if (activeListOccasion === 'mediathek') {
     chips.push({ label: 'Mediathek', clear: () => { activeListOccasion = 'all'; } });
   } else if (activeListOccasion === 'top') {
@@ -2430,43 +2566,103 @@ function renderActiveFilterChips() {
   });
 }
 
-// W16 / R2b: Kompakter 1-Zeilen-Abend-Tipp
+// W16 / v33: Ruhige 3-Vorschläge-Abendwahl (mit Gemeinsam-Schnittmenge & Stimmungs-Filter)
 function renderTonightFocus() {
   if (!$tonightFocusSection || !$tonightFocusCard) return;
-  const candidates = getTonightCandidates();
-  if (activeMainView !== 'list' || candidates.length === 0 || isListFiltered()) {
+  syncSharedOccasionButton();
+  const allOpen = items.filter(i => !i.watched);
+  if (activeMainView !== 'list' || allOpen.length === 0 || isListFiltered()) {
     $tonightFocusSection.classList.add('hidden');
     return;
   }
-  const idx = ((tonightPickIndex % candidates.length) + candidates.length) % candidates.length;
-  tonightPickIndex = idx;
-  const pick = candidates[idx];
-  const svc = SERVICES.find(s => s.id === pick.serviceId);
-  const durationBadge = pick.runtime
-    ? `${pick.runtime} Min.`
-    : (pick.type === 'tv' ? 'Serie' : 'Film');
-  const svcName = svc ? svc.name : vorgemerktBadgeText(pick);
-  const countSuffix = candidates.length > 1 ? ` ${idx + 1}/${candidates.length}` : '';
+  const sharedTotal = allOpen.filter(i => !!getOverlapForItem(i)).length;
+  if (tonightMood === 'shared' && sharedTotal === 0) tonightMood = 'all';
+
+  const candidates = getTonightCandidates(tonightMood);
+  const pageSize = 3;
+  const maxStart = candidates.length > pageSize ? candidates.length : 1;
+  const startIdx = candidates.length > 0 ? (tonightPickIndex % maxStart) : 0;
+  const picks = [];
+  for (let i = 0; i < Math.min(pageSize, candidates.length); i++) {
+    picks.push(candidates[(startIdx + i) % candidates.length]);
+  }
+
+  const moodDefs = [
+    { id: 'all', label: 'Alle' },
+  ];
+  if (sharedTotal > 0) moodDefs.push({ id: 'shared', label: `Gemeinsam (${sharedTotal})` });
+  moodDefs.push(
+    { id: 'short', label: 'Kurz ≤ 105m' },
+    { id: 'light', label: 'Leicht' },
+    { id: 'tense', label: 'Spannend' },
+    { id: 'free', label: 'Gratis' },
+  );
+
+  const moodHtml = moodDefs.map((m) => {
+    const active = tonightMood === m.id;
+    return `<button type="button" class="tonight-mood-chip${active ? ' active' : ''}" data-tonight-mood="${m.id}" aria-pressed="${String(active)}">${esc(m.label)}</button>`;
+  }).join('');
+
+  const picksHtml = picks.length > 0
+    ? `<div class="tonight-picks-grid">${picks.map((pick) => {
+      const svc = SERVICES.find(s => s.id === pick.serviceId);
+      const durationBadge = pick.runtime
+        ? `${pick.runtime} Min.`
+        : (pick.type === 'tv' ? 'Serie' : 'Film');
+      const svcName = svc ? svc.name : vorgemerktBadgeText(pick);
+      const overlap = getOverlapForItem(pick);
+      const thumb = pick.poster
+        ? `<img class="tonight-pick-thumb" src="${tmdbPoster(pick.poster, 'w185')}" alt="" loading="lazy">`
+        : `<div class="tonight-pick-thumb" aria-hidden="true">🎬</div>`;
+      return `
+        <button type="button" class="tonight-pick-card" data-tonight-id="${escAttr(pick.id)}" aria-label="${escAttr(pick.title)} öffnen">
+          ${thumb}
+          <span class="tonight-pick-info">
+            <span class="tonight-pick-title">${esc(pick.title)}</span>
+            <span class="tonight-pick-meta">${esc(durationBadge)} · ${esc(svcName)}</span>
+            ${overlap ? `<span class="tonight-pick-shared">${esc(formatSharedLabel(overlap))}</span>` : ''}
+          </span>
+        </button>`;
+    }).join('')}</div>`
+    : `<div class="tonight-empty-note">Kein passender Titel für diese Auswahl. Wähle „Alle“ für neue Vorschläge.</div>`;
+
+  const subText = candidates.length > 3
+    ? `${candidates.length} passende Titel`
+    : (candidates.length === 1 ? '1 passender Titel' : `${candidates.length} passende Titel`);
 
   $tonightFocusSection.classList.remove('hidden');
+  $tonightFocusCard.className = 'tonight-panel';
   $tonightFocusCard.innerHTML = `
-    <div class="tonight-focus-lead">
-      <span class="tonight-focus-eyebrow">Abend-Tipp${esc(countSuffix)}</span>
-      <h2 class="tonight-focus-title">${esc(pick.title)}</h2>
-      <span class="tonight-focus-meta-line">${esc(durationBadge)} · ${esc(svcName)}</span>
+    <div class="tonight-panel-head">
+      <div class="tonight-panel-title-wrap">
+        <h2 class="tonight-panel-title">Heute Abend</h2>
+        <span class="tonight-panel-sub">${esc(subText)}</span>
+      </div>
+      <button type="button" class="tonight-shuffle-btn" id="tonightNextBtn" aria-label="Neue 3 Vorschläge"${candidates.length <= 3 ? ' disabled' : ''}>↻ 3 neue</button>
     </div>
-    <div class="tonight-focus-actions">
-      <button type="button" class="tonight-open-btn" id="tonightOpenBtn" aria-label="Öffnen: Abend-Tipp ${escAttr(pick.title)}">▶ Öffnen</button>
-      <button type="button" class="tonight-next-btn" id="tonightNextBtn" aria-label="Nächster Tipp"${candidates.length <= 1 ? ' disabled' : ''}>↻</button>
-    </div>
+    <div class="tonight-mood-bar" role="group" aria-label="Abend-Stimmung wählen">${moodHtml}</div>
+    ${picksHtml}
   `;
 
-  const $openBtn = document.getElementById('tonightOpenBtn');
-  if ($openBtn) $openBtn.addEventListener('click', () => openDetail(pick));
+  if ($tonightFocusCard.querySelectorAll) {
+    $tonightFocusCard.querySelectorAll('[data-tonight-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = items.find((i) => i.id === btn.dataset.tonightId);
+        if (target) openDetail(target);
+      });
+    });
+    $tonightFocusCard.querySelectorAll('[data-tonight-mood]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        tonightMood = btn.dataset.tonightMood || 'all';
+        tonightPickIndex = 0;
+        renderTonightFocus();
+      });
+    });
+  }
   const $nextBtn = document.getElementById('tonightNextBtn');
-  if ($nextBtn && candidates.length > 1) {
+  if ($nextBtn && candidates.length > 3) {
     $nextBtn.addEventListener('click', () => {
-      tonightPickIndex = (tonightPickIndex + 1) % candidates.length;
+      tonightPickIndex = (tonightPickIndex + 3) % candidates.length;
       renderTonightFocus();
     });
   }
@@ -2760,9 +2956,10 @@ function createCard(item, index = 99) {
   const svc = SERVICES.find(s => s.id === item.serviceId);
   // WL-30: Merkmal "manuell", wenn der gezeigte Dienst von Hand gesetzt ist
   const pinned = !!svc && pinnedService(item) === svc.id;
+  const overlap = !item.watched ? getOverlapForItem(item) : null;
   const onShort = !item.watched && isOnShortlist(item.id);
   const shortFull = !onShort && isShortlistFull();
-  const openLabel = `${item.title} öffnen${pinned ? ', Dienst von dir gesetzt' : ''}`;
+  const openLabel = `${item.title} öffnen${pinned ? ', Dienst von dir gesetzt' : ''}${overlap ? `, ${formatSharedLabel(overlap)}` : ''}`;
   const shortLabel = onShort ? `${item.title} von Shortlist entfernen` : `${item.title} zur Shortlist hinzufügen`;
   const watchedLabel = item.watched ? `${item.title} als nicht gesehen markieren` : `${item.title} als geschaut markieren`;
   const posterLoadAttrs = index < 4
@@ -2781,6 +2978,7 @@ function createCard(item, index = 99) {
         <div class="card-meta">
           <span class="card-year">${esc(item.year)}</span>
           <span class="card-type">${item.type === 'tv' ? 'Serie' : 'Film'}</span>
+          ${overlap ? `<span class="card-shared-tag">Gemeinsam</span>` : ''}
         </div>
       </div>
       ${svc
@@ -3222,6 +3420,7 @@ async function openDetail(item) {
   }
 
   const titleId = useInspector ? 'detailInspectorTitle' : 'detailModalTitle';
+  const overlap = !item.watched ? getOverlapForItem(item) : null;
   $content.innerHTML = `
     <div class="detail-head" id="detailHead">${detailHeadHtml(item, svc)}</div>
     <h2 class="detail-title" id="${titleId}">${esc(item.title)}</h2>
@@ -3232,6 +3431,7 @@ async function openDetail(item) {
       <span>${item.type === 'tv' ? 'Serie' : 'Film'}</span>
       ${item.recommendedBy ? `<span>·</span><span>Empfohlen von ${esc(item.recommendedBy)}</span>` : ''}
     </div>
+    ${overlap ? `<div class="detail-shared-note">Gemeinsam · ${esc(formatSharedLabel(overlap))}</div>` : ''}
     ${item.overview ? `<p class="detail-overview">${esc(item.overview)}</p>` : ''}
     <div id="detailPinNote"></div>
     <div id="detailProviders"></div>
@@ -3820,6 +4020,50 @@ function bindEvents() {
     }
   };
 
+  const openMoreMenu = () => {
+    if (!$moreMenu) return;
+    if (typeof $moreMenu.showModal === 'function') {
+      if (!$moreMenu.open) $moreMenu.showModal();
+    } else {
+      $moreMenu.setAttribute('open', '');
+    }
+    if ($btnMoreMenu) $btnMoreMenu.setAttribute('aria-expanded', 'true');
+  };
+  const closeMoreMenu = () => {
+    if (!$moreMenu) return;
+    if (typeof $moreMenu.close === 'function' && $moreMenu.open) {
+      $moreMenu.close();
+    } else {
+      $moreMenu.removeAttribute('open');
+    }
+    if ($btnMoreMenu) {
+      $btnMoreMenu.setAttribute('aria-expanded', 'false');
+      if (typeof $btnMoreMenu.focus === 'function') $btnMoreMenu.focus();
+    }
+  };
+  if ($btnMoreMenu) $btnMoreMenu.addEventListener('click', () => {
+    if ($moreMenu && $moreMenu.open) closeMoreMenu();
+    else openMoreMenu();
+  });
+  if ($moreMenuClose) $moreMenuClose.addEventListener('click', closeMoreMenu);
+  if ($moreMenu) {
+    $moreMenu.addEventListener('close', () => {
+      if ($btnMoreMenu) $btnMoreMenu.setAttribute('aria-expanded', 'false');
+    });
+    $moreMenu.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const itemsList = [...$moreMenu.querySelectorAll('.more-menu-item')].filter((el) => !el.classList.contains('hidden'));
+      if (!itemsList.length) return;
+      const idx = itemsList.indexOf(document.activeElement);
+      const next = e.key === 'ArrowDown'
+        ? (idx + 1) % itemsList.length
+        : (idx - 1 + itemsList.length) % itemsList.length;
+      e.preventDefault();
+      itemsList[next].focus();
+    });
+  }
+  bindDialogLightDismiss($moreMenu, closeMoreMenu);
+
   $pillFilter.addEventListener('click', openFilterSheet);
   if ($btnFilterMob) $btnFilterMob.addEventListener('click', openFilterSheet);
   if ($btnThemeToggle) $btnThemeToggle.addEventListener('click', toggleTheme);
@@ -3940,8 +4184,17 @@ function bindEvents() {
   $pillWoche.addEventListener('click', () => switchMainView('discover'));
   if ($tabList) $tabList.addEventListener('click', () => switchMainView('list'));
   if ($tabDiscover) $tabDiscover.addEventListener('click', () => switchMainView('discover'));
-  if ($tabLiveNow) $tabLiveNow.addEventListener('click', () => switchMainView('live'));
-  if ($tabLivePrime) $tabLivePrime.addEventListener('click', () => switchMainView('primetime'));
+  if ($tabLiveNow) $tabLiveNow.addEventListener('click', () => {
+    const mode = liveSubModeManual
+      ? liveSubMode
+      : (isPrimetimeTunableNow(new Date()) ? 'primetime' : 'live');
+    switchMainView(mode);
+  });
+  if ($tabLivePrime) $tabLivePrime.addEventListener('click', () => {
+    liveSubModeManual = true;
+    liveSubMode = 'primetime';
+    switchMainView('primetime');
+  });
   if ($mobileJumpPill) {
     $mobileJumpPill.addEventListener('click', () => {
       if (activeMainView === 'live' || activeMainView === 'primetime') {
@@ -3972,6 +4225,14 @@ function bindEvents() {
   // V1 Live & 20:15 delegierte Events
   if ($liveView) {
     $liveView.addEventListener('click', (e) => {
+      const modeBtn = e.target.closest('[data-live-mode]');
+      if (modeBtn) {
+        const nextMode = modeBtn.dataset.liveMode === 'primetime' ? 'primetime' : 'live';
+        liveSubModeManual = true;
+        liveSubMode = nextMode;
+        switchMainView(nextMode);
+        return;
+      }
       const refreshBtn = e.target.closest('[data-live-refresh]');
       if (refreshBtn) {
         fetchLiveTv({ force: true });
@@ -4045,7 +4306,10 @@ function bindEvents() {
   document.getElementById('pinCancel').addEventListener('click', closePinSheet);
 
   // Sync-Key Modal
-  if ($btnSyncKey) $btnSyncKey.addEventListener('click', openSyncModal);
+  if ($btnSyncKey) $btnSyncKey.addEventListener('click', () => {
+    if ($moreMenu && $moreMenu.open) closeMoreMenu();
+    openSyncModal();
+  });
   if ($btnEmptySyncKey) $btnEmptySyncKey.addEventListener('click', openSyncModal);
   const $syncClose = document.getElementById('syncModalClose');
   if ($syncClose) $syncClose.addEventListener('click', closeSyncModal);
@@ -4655,6 +4919,18 @@ function renderLiveView(nowDate = new Date()) {
     ? `<div class="live-grid">${filtered.map((it) => renderLiveCardHtml(it, { viewMode, nowMin: minutes, primetimeTunable })).join('')}</div>`
     : `<div class="live-empty">Keine Sendungen in diesem Empfangsweg gefunden.</div>`;
 
+  const liveCntNow = buildLiveNowItems(liveTvData, nowDate).length;
+  const primeCntNow = buildPrimetimeItems(liveTvData, nowDate).length;
+  const modeSwitchHtml = `
+    <div class="live-mode-switch" role="group" aria-label="TV-Programm umschalten">
+      <button class="live-mode-btn${viewMode === 'live' ? ' active' : ''}" type="button" data-live-mode="live" aria-pressed="${String(viewMode === 'live')}">
+        <span class="live-tab-dot" aria-hidden="true"></span><span>Jetzt live</span><span class="live-mode-count">${liveCntNow}</span>
+      </button>
+      <button class="live-mode-btn${viewMode === 'primetime' ? ' active' : ''}" type="button" data-live-mode="primetime" aria-pressed="${String(viewMode === 'primetime')}">
+        <span>20:15 Uhr</span><span class="live-mode-count">${primeCntNow}</span>
+      </button>
+    </div>`;
+
   $liveView.innerHTML = `
     <div class="live-view-head">
       <div class="live-view-title-group">
@@ -4666,6 +4942,7 @@ function renderLiveView(nowDate = new Date()) {
       </div>
       <button class="live-view-refresh" type="button" data-live-refresh="1"${liveTvFetching ? ' disabled' : ''}>↻ Aktualisieren</button>
     </div>
+    ${modeSwitchHtml}
     <div class="live-filter-bar" role="group" aria-label="Empfangsweg filtern">${filterChips}</div>
     ${cardsHtml}`;
 }
@@ -4865,15 +5142,18 @@ function switchMainView(view) {
     return;
   }
   activeMainView = next;
+  if (next === 'live' || next === 'primetime') {
+    liveSubMode = next;
+  }
+  const isLiveGroup = next === 'live' || next === 'primetime';
   const tabMap = [
-    [$tabList, 'list'],
-    [$tabDiscover, 'discover'],
-    [$tabLiveNow, 'live'],
-    [$tabLivePrime, 'primetime'],
+    [$tabList, next === 'list'],
+    [$tabDiscover, next === 'discover'],
+    [$tabLiveNow, $tabLivePrime ? next === 'live' : isLiveGroup],
+    [$tabLivePrime, next === 'primetime'],
   ];
-  for (const [el, id] of tabMap) {
+  for (const [el, isActive] of tabMap) {
     if (!el) continue;
-    const isActive = next === id;
     el.classList.toggle('active', isActive);
     el.setAttribute('aria-selected', String(isActive));
   }
@@ -4883,14 +5163,15 @@ function switchMainView(view) {
     $app.classList.toggle('view-primetime', next === 'primetime');
   }
   if ($discoverView) $discoverView.classList.toggle('hidden', next !== 'discover');
-  if ($liveView) $liveView.classList.toggle('hidden', next !== 'live' && next !== 'primetime');
+  if ($liveView) $liveView.classList.toggle('hidden', !isLiveGroup);
   const $occStrip = document.getElementById('occasionStrip');
   if ($occStrip) $occStrip.classList.toggle('hidden', next !== 'list');
   if ($activeFilterChips && next !== 'list') $activeFilterChips.classList.add('hidden');
   else if (next === 'list') renderActiveFilterChips();
   if ($mobileBottomDock && typeof $mobileBottomDock.querySelectorAll === 'function') {
     $mobileBottomDock.querySelectorAll('[data-dock-view]').forEach((btn) => {
-      const isOn = btn.dataset.dockView === next;
+      const dockKey = btn.dataset.dockView;
+      const isOn = dockKey === next || (dockKey === 'live' && isLiveGroup && !$mobileBottomDock.querySelector('[data-dock-view="primetime"]'));
       btn.classList.toggle('active', isOn);
       btn.setAttribute('aria-pressed', String(isOn));
     });
@@ -5177,7 +5458,7 @@ function pickSpotlightItem(filtered) {
 function syncOccasionStrip() {
   const $occStrip = document.getElementById('occasionStrip');
   if (!$occStrip) return;
-  const activeKey = activeListOccasion === 'shortlist' || activeListOccasion === 'mediathek' || activeListOccasion === 'top'
+  const activeKey = activeListOccasion === 'shortlist' || activeListOccasion === 'shared' || activeListOccasion === 'mediathek' || activeListOccasion === 'top'
     ? activeListOccasion
     : (activeFilter === 'movie' || activeFilter === 'tv' ? activeFilter : 'all');
   $occStrip.querySelectorAll('[data-list-occ]').forEach((btn) => {
