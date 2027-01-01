@@ -658,13 +658,17 @@ function restorePreviousSyncList(snapshot) {
   params.set('key', SYNC_KEY);
   window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
 
-  syncProblem = null;
+  syncProblem = snapshot.syncProblem || null;
   firstSyncPending = false;
   renderSyncBanner();
   updateSyncKeyUi();
   renderFilterBar();
   renderWatchlist();
   renderMagazinePill();
+  if (snapshot.unsent === '1') {
+    retryIndex = 0;
+    scheduleRetry();
+  }
   showAutoAddToast('✓ Zurück zur alten Liste', 'success');
 }
 
@@ -687,9 +691,11 @@ async function applySyncKey(rawInput, opts = {}) {
         magazine,
         activeMagProvider,
         familyOverlap: {
+          memberCount: familyMemberCount,
           overlaps: familyOverlaps.map((o) => ({ ...o, others: Array.isArray(o.others) ? [...o.others] : [] })),
           sharedPicks: familySharedPicks.map((p) => ({ ...p, others: Array.isArray(p.others) ? [...p.others] : [] })),
         },
+        syncProblem,
         unsent: lsGet(UNSENT_KEY),
       }
     : null;
@@ -742,7 +748,17 @@ async function applySyncKey(rawInput, opts = {}) {
 
   const reqKey = SYNC_KEY;
   const reqEpoch = syncSwitchEpoch;
-  const pulled = await pullFromServer();
+  let pulled = false;
+  if (syncRunning) {
+    syncAgain = true;
+    pulled = await waitForActiveSync();
+    if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return;
+    if (!pulled && !syncRunning) {
+      pulled = await pullFromServer();
+    }
+  } else {
+    pulled = await pullFromServer();
+  }
   if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return;
   if (pulled) {
     await resolveVorgemerkt();
@@ -752,6 +768,8 @@ async function applySyncKey(rawInput, opts = {}) {
     fetchFamilyOverlap();
     renderMagazinePill();
     showAutoAddToast(`✓ Liste geladen (${items.length} Titel)`, 'success');
+  } else if (syncRunning) {
+    showAutoAddToast('Abgleich läuft noch…', 'info');
   } else {
     showAutoAddToast('Die Liste ließ sich nicht laden. Stimmt der Link?', 'error');
   }
@@ -1248,9 +1266,65 @@ function loadItemsLocal() {
   }
 }
 
+function isStorageKeyOwner() {
+  if (!SYNC_ENABLED) return true;
+  const storedKey = lsGet('watchlist_sync_key');
+  return !storedKey || storedKey === SYNC_KEY;
+}
+
+function syncFromOtherTabKey(nextKeyArg) {
+  const nextKey = nextKeyArg || lsGet('watchlist_sync_key');
+  if (!nextKey || nextKey.length < 32 || nextKey === SYNC_KEY) return;
+  syncSwitchEpoch++;
+  syncRunId++;
+  syncRunning = false;
+  syncAgain = false;
+  syncRetryBusy = false;
+  clearTimeout(retryTimer);
+  retryTimer = null;
+  clearTimeout(syncSpinTimer);
+  if (syncStatus === 'syncing') setSyncStatus('idle');
+  resolveSyncWaiters(false);
+  SYNC_KEY = nextKey;
+  SYNC_ENABLED = true;
+  items = [];
+  deletedItems = [];
+  magazine = null;
+  activeMagProvider = 'all';
+  indexFamilyOverlap(null);
+  if (tonightMood === 'shared') tonightMood = 'all';
+  if (activeListOccasion === 'shared') activeListOccasion = 'all';
+  try {
+    const storedLive = JSON.parse(lsGet(STORAGE_KEY) || '[]');
+    const storedDel = JSON.parse(lsGet(DELETED_KEY) || '[]');
+    if (Array.isArray(storedLive)) items = storedLive;
+    if (Array.isArray(storedDel)) deletedItems = storedDel;
+  } catch (_) {}
+  loadFamilyOverlapLocal();
+  if (typeof window !== 'undefined' && window.history && window.location) {
+    const params = new URLSearchParams(window.location.search);
+    params.set('key', SYNC_KEY);
+    window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
+  }
+  syncProblem = null;
+  renderSyncBanner();
+  updateSyncKeyUi();
+  renderFilterBar();
+  renderShortlist();
+  renderWatchlist();
+  renderMagazinePill();
+  showAutoAddToast('In einem anderen Tab wurde die Liste gewechselt.', 'info');
+  pullFromServer();
+  fetchFamilyOverlap();
+}
+
 function saveItemsLocal() {
+  // Multi-Tab-Schutz: Wenn ein anderer Tab den Sync-Schluessel gewechselt hat,
+  // duerfen veraltete Tabs dessen localStorage nicht ueberschreiben.
+  if (!isStorageKeyOwner()) return false;
   lsSet(STORAGE_KEY, JSON.stringify(items));
   lsSet(DELETED_KEY, JSON.stringify(deletedItems));
+  return true;
 }
 
 // ---- Sync ----
@@ -1258,19 +1332,57 @@ function saveItemsLocal() {
 // 'fail' (Abgleich fehlgeschlagen) oder 'auth' (Worker: 401, Schluessel nicht
 // freigeschaltet). Offline sagt das schon der Offline-Streifen.
 let syncProblem = null;
+let syncRetryBusy = false;
 let firstSyncPending = false;
 let syncSpinTimer = null;
 let syncSpinShown = false;
+let syncWaiters = [];
+
+function resolveSyncWaiters(ok) {
+  if (!syncWaiters.length) return;
+  const list = syncWaiters.splice(0, syncWaiters.length);
+  for (let i = 0; i < list.length; i++) {
+    try { list[i](!!ok); } catch (_) {}
+  }
+}
+
+function waitForActiveSync() {
+  if (!syncRunning) return Promise.resolve(!syncProblem);
+  return new Promise((resolve) => {
+    syncWaiters.push(resolve);
+  });
+}
+
+function setSyncRetryBusy(busy) {
+  syncRetryBusy = !!busy;
+  renderSyncBanner();
+}
 
 function renderSyncBanner() {
   const el = document.getElementById('syncBanner');
   if (!el) return;
-  const show = !!syncProblem && SYNC_ENABLED && navigator.onLine !== false;
+  const show = (!!syncProblem || syncRetryBusy) && SYNC_ENABLED && navigator.onLine !== false;
+  const btnEl = document.getElementById('syncBannerBtn');
+  if (btnEl) {
+    btnEl.disabled = syncRetryBusy;
+    btnEl.setAttribute('aria-busy', syncRetryBusy ? 'true' : 'false');
+  }
   if (show) {
     const auth = syncProblem === 'auth';
-    document.getElementById('syncBannerText').textContent = auth ? 'Schlüssel nicht aktiv' : 'Nicht synchron';
-    document.getElementById('syncBannerBtn').textContent = auth ? 'Link prüfen' : 'Erneut versuchen';
-    el.classList.toggle('auth', auth);
+    const tooLarge = syncProblem === 'too_large';
+    const textEl = document.getElementById('syncBannerText');
+    if (textEl) {
+      if (syncRetryBusy) textEl.textContent = 'Synchronisiere…';
+      else if (auth) textEl.textContent = 'Schlüssel nicht aktiv';
+      else if (tooLarge) textEl.textContent = 'Liste zu groß zum Synchronisieren';
+      else textEl.textContent = 'Nicht synchron';
+    }
+    if (btnEl) {
+      if (syncRetryBusy) btnEl.textContent = 'Lädt…';
+      else if (auth) btnEl.textContent = 'Link prüfen';
+      else btnEl.textContent = 'Erneut versuchen';
+    }
+    el.classList.toggle('auth', auth || tooLarge);
   }
   el.classList.toggle('hidden', !show);
 }
@@ -1343,9 +1455,17 @@ function scheduleRetry() {
   }, RETRY_DELAYS_MS[retryIndex++]);
 }
 
+function isNonRetryableSyncStatus(status) {
+  return status === 401 || status === 403 || status === 413;
+}
+
 // true = Server-Stand gelesen und zusammengefuehrt; false = Fehler.
 async function syncWithServer() {
   if (!SYNC_ENABLED) return false;
+  if (!isStorageKeyOwner()) {
+    syncFromOtherTabKey();
+    return false;
+  }
   if (!hasMerge()) {
     // Alte index.html aus dem Cache ohne sync-merge.js: lieber nicht syncen
     // als ersetzen. Lokale Aenderungen bleiben markiert.
@@ -1362,7 +1482,7 @@ async function syncWithServer() {
   const reqKey = SYNC_KEY;
   const reqEpoch = syncSwitchEpoch;
   const myRun = ++syncRunId;
-  const isStale = () => reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY;
+  const isStale = () => reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY || !isStorageKeyOwner();
   let pulled = false;
   try {
     // WL-40: Ladezeichen erst bei spuerbarer Dauer; kurzes Holen bleibt still.
@@ -1408,15 +1528,24 @@ async function syncWithServer() {
   } catch (err) {
     if (isStale()) return false;
     console.error('Sync error:', err);
-    syncProblem = err && err.status === 401 ? 'auth' : 'fail';
+    const status = err && Number(err.status);
+    if (status === 401 || status === 403) syncProblem = 'auth';
+    else if (status === 413) syncProblem = 'too_large';
+    else syncProblem = 'fail';
     setSyncStatus('error');
     renderSyncBanner();
-    // 401 heilt nicht von selbst: kein Wiederholen im Hintergrund.
-    if (syncProblem !== 'auth') scheduleRetry();
+    // 401/403/413 heilen nicht von selbst: kein Wiederholen im Hintergrund.
+    if (!isNonRetryableSyncStatus(status)) scheduleRetry();
   } finally {
     clearTimeout(syncSpinTimer);
-    if (myRun === syncRunId) syncRunning = false;
+    const wasThisRun = myRun === syncRunId;
+    if (wasThisRun) {
+      syncRunning = false;
+      syncRetryBusy = false;
+      resolveSyncWaiters(pulled);
+    }
     if (!isStale()) {
+      renderSyncBanner();
       endFirstSync();
       if (syncAgain) {
         syncAgain = false;
@@ -2377,6 +2506,7 @@ function overlapItemKeyLocal(item) {
 
 const FAMILY_OVERLAP_URL = `${WORKER_BASE}/family-overlap`;
 const FAMILY_OVERLAP_KEY = 'watchlist_family_overlap_v1';
+let familyMemberCount = 0;
 let familyOverlaps = [];
 let familyOverlapMap = new Map();
 let familySharedPicks = [];
@@ -2385,6 +2515,7 @@ let liveSubMode = 'live'; // 'live' | 'primetime'
 let liveSubModeManual = false;
 
 function indexFamilyOverlap(data) {
+  familyMemberCount = (data && Number.isFinite(Number(data.memberCount))) ? Math.max(0, Number(data.memberCount)) : 0;
   familyOverlaps = (data && Array.isArray(data.overlaps)) ? data.overlaps : [];
   familySharedPicks = (data && Array.isArray(data.sharedPicks)) ? data.sharedPicks : [];
   const nextMap = new Map();
@@ -6713,11 +6844,59 @@ function setupOfflineAndInstallUi() {
       pullFromServer();
     }
   });
+  function bindCrossTabStorageSync() {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    window.addEventListener('storage', (e) => {
+      if (!e || !e.key) return;
+      if (e.key === 'watchlist_sync_key') {
+        if (e.newValue && e.newValue !== SYNC_KEY && e.newValue.length >= 32) {
+          syncFromOtherTabKey(e.newValue);
+        }
+        return;
+      }
+      if (!isStorageKeyOwner()) {
+        syncFromOtherTabKey();
+        return;
+      }
+      if (e.key === STORAGE_KEY || e.key === DELETED_KEY) {
+        if (!hasMerge()) return;
+        try {
+          const otherLive = JSON.parse(lsGet(STORAGE_KEY) || '[]');
+          const otherDel = JSON.parse(lsGet(DELETED_KEY) || '[]');
+          if (!Array.isArray(otherLive) || !Array.isArray(otherDel)) return;
+          const merged = SyncMerge.mergeItems(allLocalItems(), otherLive.concat(otherDel));
+          applyMerged(merged);
+          renderFilterBar();
+          renderShortlist();
+          renderWatchlist();
+          if (typeof updateViewCounts === 'function') updateViewCounts();
+        } catch (_) {}
+        return;
+      }
+      if (e.key === FAMILY_OVERLAP_KEY) {
+        loadFamilyOverlapLocal();
+        renderTonightFocus();
+        if (activeMainView === 'list') renderWatchlist();
+      }
+    });
+  }
+  bindCrossTabStorageSync();
   const $syncBannerBtn = document.getElementById('syncBannerBtn');
-  if ($syncBannerBtn) $syncBannerBtn.addEventListener('click', () => {
+  if ($syncBannerBtn) $syncBannerBtn.addEventListener('click', async () => {
     if (syncProblem === 'auth') { openSyncModal(); return; }
+    if (syncRetryBusy) return;
     retryIndex = 0;
-    pullFromServer();
+    setSyncRetryBusy(true);
+    try {
+      if (syncRunning) {
+        syncAgain = true;
+        await waitForActiveSync();
+      } else {
+        await pullFromServer();
+      }
+    } finally {
+      setSyncRetryBusy(false);
+    }
   });
 
   if (!$btnInstall) return;

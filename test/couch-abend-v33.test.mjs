@@ -121,7 +121,7 @@ test('v33: 3-Vorschläge-Abendwahl & Gemeinsam-Schnittmenge in renderTonightFocu
 
 test('v33: sw.js umgeht /family-overlap und Antworten mit private/no-store', () => {
   const swSrc = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.match(swSrc, /url\.pathname === '\/sync' \|\| url\.pathname === '\/family-overlap'\)\)\s*return;/);
+  assert.match(swSrc, /\/\^\\\/\(sync\|family-overlap\)\\\/\?\$\/\.test\(url\.pathname\)\)\s*return;/);
   assert.match(swSrc, /\\b\(no-store\|private\)\\b\/i\.test\(cc\)/);
 });
 
