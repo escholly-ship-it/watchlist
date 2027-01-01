@@ -245,6 +245,35 @@ const MAGAZINE_UPCOMING_DAYS = 45;   // "demnaechst" window: next 45d
 const MAGAZINE_SEEN_DAYS = 28;       // dedup window vs previous issues
 const MAGAZINE_DISMISSED_DAYS = 180; // "Nicht mein Fall" merkt sich 6 Monate
 const MAGAZINE_DISMISSED_MAX = 300;
+const MAGAZINE_RESTORE_MAX = 20;
+const MAGAZINE_SECTIONS_ALLOWED = new Set(['neu', 'entdeckt', 'demnaechst']);
+const MAGAZINE_RESTORE_FIELDS = [
+  'key', 'tmdb_id', 'type', 'title', 'year', 'release_date', 'is_upcoming', 'upcoming_date',
+  'rating', 'vote_count', 'taste_score', 'match_pct', 'genres', 'genre_ids',
+  'providers', 'providers_app', 'cast', 'director', 'tagline', 'certification',
+  'keywords', 'recommendations', 'trailer_key', 'trailer_search_query',
+  'original_language', 'country', 'runtime', 'seasons', 'episodes',
+  'overview', 'poster_path', 'backdrop_path', 'reason', 'fan_of',
+];
+
+function sanitizeRestoreItem(raw, key) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const [keyType, keyIdStr] = String(key).split('_');
+  const keyTmdbId = Number(keyIdStr);
+  if (raw.key !== key || raw.type !== keyType || !Number.isInteger(keyTmdbId) || Number(raw.tmdb_id) !== keyTmdbId) {
+    return null;
+  }
+  const cleanTitle = typeof raw.title === 'string' ? raw.title.trim() : '';
+  if (!cleanTitle || cleanTitle.length > 160) return null;
+  const out = {};
+  for (const field of MAGAZINE_RESTORE_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(raw, field) && raw[field] !== undefined) {
+      out[field] = raw[field];
+    }
+  }
+  out.title = cleanTitle;
+  return out;
+}
 const MAGAZINE_REFRESH_COOLDOWN_SEC = 30;
 const MAGAZINE_MIN_NEW_CANDIDATES = 5;
 const CATALOG_MIN_RATING = 7.1;
@@ -538,11 +567,12 @@ async function handleMagazineFeedback(request, env, apiKey, budget = createBudge
 
     let restored = false;
     const savedRestore = prevEntry && prevEntry.restore && prevEntry.restore.item ? prevEntry.restore : null;
-    const bodyItem = body && body.item && typeof body.item === 'object' && body.item.key === key && typeof body.item.title === 'string'
+    const sanitizedBodyItem = sanitizeRestoreItem(body && body.item, key);
+    const bodyItem = sanitizedBodyItem
       ? {
-          section: typeof body.section === 'string' ? body.section : 'neu',
+          section: typeof body.section === 'string' && MAGAZINE_SECTIONS_ALLOWED.has(body.section) ? body.section : 'neu',
           index: 0,
-          item: body.item,
+          item: sanitizedBodyItem,
         }
       : null;
     const restoreSpec = savedRestore || bodyItem;
@@ -593,7 +623,12 @@ async function handleMagazineFeedback(request, env, apiKey, budget = createBudge
   const trimmedEntries = Object.entries(dismissed)
     .filter(([, v]) => v && typeof v.ts === 'number')
     .sort((a, b) => b[1].ts - a[1].ts)
-    .slice(0, MAGAZINE_DISMISSED_MAX);
+    .slice(0, MAGAZINE_DISMISSED_MAX)
+    .map(([k, v], idx) => {
+      if (idx < MAGAZINE_RESTORE_MAX || !v.restore) return [k, v];
+      const { restore: _drop, ...slim } = v;
+      return [k, slim];
+    });
   const trimmedDismissed = Object.fromEntries(trimmedEntries);
   await saveMagazineDismissed(env, apiKey, trimmedDismissed, budget);
 
