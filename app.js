@@ -3078,6 +3078,10 @@ function resolveMiniActiveCandidate() {
 function renderMiniActiveBar() {
   if (!$miniActiveBar) return;
   const candidate = resolveMiniActiveCandidate();
+  // Toggle body class for mobile #undoBar offset so it never overlaps #miniActiveBar
+  if (typeof document !== 'undefined' && document.body && document.body.classList) {
+    document.body.classList.remove('has-mini-bar');
+  }
   if (!candidate) {
     $miniActiveBar.classList.add('hidden');
     if ($app) $app.classList.remove('has-mini-bar');
@@ -3086,6 +3090,9 @@ function renderMiniActiveBar() {
 
   $miniActiveBar.classList.remove('hidden');
   if ($app) $app.classList.add('has-mini-bar');
+  if (typeof document !== 'undefined' && document.body && document.body.classList) {
+    document.body.classList.add('has-mini-bar');
+  }
 
   const svc = candidate.serviceId ? SERVICES.find(s => s.id === candidate.serviceId) : null;
   const eyebrowText = candidate.mode === 'trailer'
@@ -3150,6 +3157,7 @@ function toggleItemWatched(item) {
   renderShortlist();
   renderWatchlist();
   if (item.watched) showUndoBar(`„${item.title}" als geschaut markiert`, () => undoWatched(item.id, before));
+  else showUndoBar(`„${item.title}" wieder offen`, () => undoWatched(item.id, before));
 }
 
 // Mobbin M20: XSS-sichere, ES2018-kompatible <mark>-Hervorhebung ohne innerHTML
@@ -3278,6 +3286,19 @@ function renderSearchError(kind, retry) {
   btn.focus();
 }
 
+function undoAddedItem(itemId) {
+  const idx = items.findIndex((i) => String(i.id) === String(itemId));
+  if (idx === -1) return;
+  const removed = items.splice(idx, 1)[0];
+  if (typeof SyncMerge !== 'undefined') {
+    deletedItems.push(SyncMerge.makeTombstone(removed));
+  }
+  saveItems();
+  renderFilterBar();
+  renderShortlist();
+  renderWatchlist();
+}
+
 async function quickAddSearchResult(result) {
   if (!result) return;
   const tmdbType = getTypeTag(result);
@@ -3311,7 +3332,7 @@ async function quickAddSearchResult(result) {
   closeAddModal();
   renderFilterBar();
   renderWatchlist();
-  showAutoAddToast(`„${title}“ gemerkt`, 'info');
+  showUndoBar(`„${title}“ gemerkt`, () => undoAddedItem(item.id));
 
   try {
     const prov = await fetchProviders(item.tmdbId, item.type, item.title);
@@ -3559,6 +3580,7 @@ function addItem() {
   closeAddModal();
   renderFilterBar();
   renderWatchlist();
+  showUndoBar(`„${item.title}“ hinzugefügt`, () => undoAddedItem(item.id));
 }
 
 // ---- Detail View (W14: Desktop-Inspektor >=960px + Natives <dialog> Bottom-Sheet <960px) ----
@@ -3969,8 +3991,23 @@ function refocusOpenerCard(item) {
   }
 }
 
+function restorePinState(item, prevPinned, prevServiceId) {
+  if (!item) return;
+  if (prevPinned) item.pinnedServiceId = prevPinned;
+  else delete item.pinnedServiceId;
+  item.serviceId = prevServiceId;
+  item.updatedAt = Date.now();
+  saveItems();
+  refreshDetailPin(item);
+  renderFilterBar();
+  renderShortlist();
+  renderWatchlist();
+}
+
 function pinService(item, id) {
   if (!SERVICES.some(s => s.id === id)) return;
+  const prevPinned = item.pinnedServiceId || null;
+  const prevServiceId = item.serviceId != null ? item.serviceId : null;
   item.pinnedServiceId = id;
   item.serviceId = id;
   item.updatedAt = Date.now();
@@ -3989,11 +4026,15 @@ function pinService(item, id) {
     serviceId: item.serviceId,
     mode: 'pinned',
   });
+  const svcObj = SERVICES.find(s => s.id === id);
+  showUndoBar(`Dienst auf ${(svcObj && svcObj.name) || id} gesetzt`, () => restorePinState(item, prevPinned, prevServiceId));
   refocusOpenerCard(item);
 }
 
 // Pin loesen: sofort nach dem zuletzt geprueften Stand einstufen (WL-28-Regeln).
 function unpinService(item) {
+  const prevPinned = item.pinnedServiceId || null;
+  const prevServiceId = item.serviceId != null ? item.serviceId : null;
   delete item.pinnedServiceId;
   item.updatedAt = Date.now();
   applyProviders(item, item.providers || { ...EMPTY_PROVIDERS });
@@ -4002,6 +4043,7 @@ function unpinService(item) {
   renderFilterBar();
   renderShortlist();
   renderWatchlist();
+  showUndoBar('Dienst-Fixierung gelöst', () => restorePinState(item, prevPinned, prevServiceId));
   refocusOpenerCard(item);
   const $pin = document.querySelector('#detailPinSlot .btn-pin');
   if ($pin) $pin.focus();
@@ -4412,11 +4454,20 @@ function bindEvents() {
   }
   if ($miniActiveCloseBtn) {
     $miniActiveCloseBtn.addEventListener('click', () => {
+      const prevEntry = uiState.miniActive ? { ...uiState.miniActive } : null;
+      const prevDismissed = uiState.miniDismissedKey;
       const cand = resolveMiniActiveCandidate();
       if (cand) uiState.miniDismissedKey = miniEntryKey(cand);
       delete uiState.miniActive;
       saveUiState();
       renderMiniActiveBar();
+      showUndoBar('Leiste ausgeblendet', () => {
+        if (prevDismissed !== undefined) uiState.miniDismissedKey = prevDismissed;
+        else delete uiState.miniDismissedKey;
+        if (prevEntry) uiState.miniActive = prevEntry;
+        saveUiState();
+        renderMiniActiveBar();
+      });
     });
   }
 
@@ -5110,6 +5161,13 @@ function renderLiveView(nowDate = new Date()) {
   const primetimeTunable = isPrimetimeTunableNow(nowDate);
 
   if (!liveTvData) {
+    const subMsg = liveTvFetching
+      ? 'Programm wird geladen…'
+      : (liveTvLoadError ? 'TV-Programm konnte gerade nicht geladen werden.' : 'Direkt-Streams & Sky: ARD & ZDF · Sky (RTL) & Joyn');
+    const emptyMsg = liveTvFetching
+      ? 'Lade Live-Programm…'
+      : (liveTvLoadError ? 'Verbindung fehlgeschlagen. Tippe auf „Erneut versuchen“.' : 'Aktuell noch keine Live-Daten geladen.');
+    const btnLbl = liveTvLoadError ? '↻ Erneut versuchen' : '↻ Aktualisieren';
     $liveView.innerHTML = `
       <div class="live-view-head">
         <div class="live-view-title-group">
@@ -5117,11 +5175,11 @@ function renderLiveView(nowDate = new Date()) {
             ${viewMode === 'live' ? '<span class="live-pulse-dot" aria-hidden="true"></span>' : ''}
             <h2 class="live-view-title">${viewMode === 'live' ? 'Jetzt live im TV' : 'Heute ab 20:15 Uhr'}</h2>
           </div>
-          <span class="live-view-sub">${liveTvFetching ? 'Programm wird geladen…' : 'Direkt-Streams & Sky: ARD & ZDF · Sky (RTL) & Joyn'}</span>
+          <span class="live-view-sub">${esc(subMsg)}</span>
         </div>
-        <button class="live-view-refresh" type="button" data-live-refresh="1"${liveTvFetching ? ' disabled' : ''}>↻ Aktualisieren</button>
+        <button class="live-view-refresh" type="button" data-live-refresh="1"${liveTvFetching ? ' disabled' : ''}>${btnLbl}</button>
       </div>
-      <div class="live-empty">${liveTvFetching ? 'Lade Live-Programm…' : 'Aktuell noch keine Live-Daten geladen.'}</div>`;
+      <div class="live-empty">${esc(emptyMsg)}</div>`;
     return;
   }
 
@@ -5261,15 +5319,17 @@ async function fetchLiveTv({ force = false } = {}) {
   try {
     const url = force ? `${LIVE_TV_URL}?force=1` : LIVE_TV_URL;
     const res = await fetchT(url, { headers: { 'X-API-Key': SYNC_KEY }, cache: 'no-store' });
-    if (!res.ok) return null;
+    if (!res.ok) { liveTvLoadError = true; return null; }
     const data = await res.json();
-    if (!data || !data.ok) return null;
+    if (!data || !data.ok) { liveTvLoadError = true; return null; }
+    liveTvLoadError = false;
     liveTvData = data;
     indexLiveTvData(data);
     updateViewCounts();
     if (activeMainView === 'live' || activeMainView === 'primetime') renderLiveView();
     return data;
   } catch (_) {
+    liveTvLoadError = true;
     return null;
   } finally {
     liveTvFetching = false;
@@ -5282,6 +5342,8 @@ const MAGAZINE_URL = `${WORKER_BASE}/magazine`;
 const MAGAZINE_FEEDBACK_URL = `${WORKER_BASE}/magazine/feedback`;
 const MAGAZINE_REFRESH_URL = `${WORKER_BASE}/magazine/refresh`;
 let magazine = null;
+let magazineLoadError = false;
+let liveTvLoadError = false;
 let activeMainView = 'list';      // 'list' | 'discover' | 'live' | 'primetime'
 let activeMagProvider = 'all';    // 'all' | serviceId | '__upcoming__'
 let magRefreshing = false;
@@ -5300,13 +5362,21 @@ async function fetchMagazine() {
   try {
     const res = await fetchT(MAGAZINE_URL, { headers: { 'X-API-Key': reqKey }, cache: 'no-store' });
     if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return;
-    if (!res.ok) return;
+    if (!res.ok) {
+      magazineLoadError = true;
+      if (activeMainView === 'discover') renderDiscoverView();
+      return;
+    }
     const data = await res.json();
     if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return;
+    magazineLoadError = false;
     magazine = data.magazine || null;
+    if (activeMainView === 'discover') renderDiscoverView();
   } catch (err) {
     if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return;
+    magazineLoadError = true;
     console.error('Magazine fetch error:', err);
+    if (activeMainView === 'discover') renderDiscoverView();
   }
 }
 
@@ -5729,6 +5799,19 @@ function renderDiscoverView() {
   const all = magazineItems();
 
   if (all.length === 0) {
+    if (magazineLoadError) {
+      $discoverView.innerHTML = `
+        <div class="mag-empty-hub">
+          <div class="empty-icon" aria-hidden="true">⚠</div>
+          <h3>Empfehlungen konnten gerade nicht geladen werden</h3>
+          <p>Bitte prüfe kurz deine Verbindung und versuche es erneut — deine Empfehlungen werden nicht neu gemischt.</p>
+          <button class="btn-mag-refresh" type="button" data-mag-retry="1">
+            <span class="refresh-icon" aria-hidden="true">↻</span>
+            <span>Erneut versuchen</span>
+          </button>
+        </div>`;
+      return;
+    }
     $discoverView.innerHTML = `
       ${buildTasteSummaryHtml()}
       <div class="mag-empty-hub">
@@ -6289,8 +6372,15 @@ async function handleMagShortlistClick(key, btn) {
   if (!wlItem) return;
 
   if (isOnShortlist(wlItem.id)) {
+    const prevSlot = wlItem.shortlist;
     removeFromShortlist(wlItem.id);
-    showAutoAddToast(`„${it.title}" von Shortlist gelöst`, 'info');
+    showUndoBar(`„${it.title}" von Shortlist gelöst`, () => {
+      restoreShortlistSlot(wlItem, prevSlot);
+      saveItems();
+      renderShortlist();
+      renderWatchlist();
+      refreshDiscoverButtonStates();
+    });
   } else if (isShortlistFull()) {
     showAutoAddToast(`✓ Auf Merkliste (Shortlist voll — max. ${SHORTLIST_MAX})`, 'info');
   } else {
@@ -6669,7 +6759,7 @@ async function addFromMagazine(it, opts = {}) {
     saveItems();
     renderFilterBar();
     renderWatchlist();
-    if (!opts.silent) showAutoAddToast(`✓ „${it.title}" hinzugefügt`, 'success');
+    if (!opts.silent) showUndoBar(`✓ „${it.title}" hinzugefügt`, () => undoAddedItem(item.id));
     return true;
   }
   // No provider yet (upcoming title) — bookmark as "vorgemerkt" directly from
@@ -6686,7 +6776,11 @@ async function addFromMagazine(it, opts = {}) {
     releaseDate: it.upcoming_date || it.release_date || null,
     providers: magProviders,
   });
-  if (added && !opts.silent) showAutoAddToast(`✓ „${it.title}" vorgemerkt`, 'success');
+  if (added && !opts.silent) {
+    const addedItem = items.find(x => x.tmdbId === it.tmdb_id && x.type === it.type);
+    if (addedItem) showUndoBar(`✓ „${it.title}" vorgemerkt`, () => undoAddedItem(addedItem.id));
+    else showAutoAddToast(`✓ „${it.title}" vorgemerkt`, 'success');
+  }
   return true;
 }
 
@@ -6764,6 +6858,11 @@ if ($discoverView) {
       const nextColl = collBtn.dataset.magColl || null;
       activeMagCollection = activeMagCollection === nextColl ? null : nextColl;
       renderDiscoverView();
+      return;
+    }
+    const retryBtn = e.target.closest('[data-mag-retry]');
+    if (retryBtn) {
+      fetchMagazine().then(() => renderDiscoverView());
       return;
     }
     const refreshBtn = e.target.closest('[data-mag-refresh]');
@@ -6941,6 +7040,8 @@ function setupOfflineAndInstallUi() {
     if (SYNC_ENABLED) {
       retryIndex = 0;
       await pushToServer();
+      if (magazineLoadError || !magazine) fetchMagazine();
+      if (liveTvLoadError || !liveTvData) fetchLiveTv();
     }
   });
   // WL-33: Ungesendetes nachsenden, sobald die App wieder sichtbar ist.

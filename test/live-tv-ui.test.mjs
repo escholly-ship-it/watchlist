@@ -177,7 +177,7 @@ function loadAppContext({ platform = 'MacIntel', maxTouchPoints = 0 } = {}) {
   return context;
 }
 
-test('index.html, style.css und sw.js enthalten 3-Tab-Navigation (Live & 20:15 gebündelt) und #liveView (v35-Cache)', () => {
+test('index.html, style.css und sw.js enthalten 3-Tab-Navigation (Live & 20:15 gebündelt) und #liveView (v36-Cache)', () => {
   assert.match(HTML_SRC, /id="tabList"/);
   assert.match(HTML_SRC, /id="tabDiscover"/);
   assert.match(HTML_SRC, /id="tabLiveNow"/);
@@ -190,7 +190,7 @@ test('index.html, style.css und sw.js enthalten 3-Tab-Navigation (Live & 20:15 g
   assert.match(CSS_SRC, /\.live-mode-switch/);
   assert.match(CSS_SRC, /#app\.view-live #watchlist/);
   assert.match(CSS_SRC, /#app\.view-primetime #watchlist/);
-  assert.match(SW_SRC, /CACHE_VERSION = 'v35'/);
+  assert.match(SW_SRC, /CACHE_VERSION = 'v36'/);
 });
 
 test('buildLiveNowItems und buildPrimetimeItems filtern Sky raus, pinnen ARD #1 + ZDF #2 vor RTL/Sat.1/ProSieben und verlinken Direkt-Streams', () => {
