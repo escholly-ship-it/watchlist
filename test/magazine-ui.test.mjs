@@ -292,7 +292,12 @@ test('dismissMagazineItemByKey entfernt Titel sofort, sendet Feedback und Undo s
   assert.match(ctx._getEl('discoverView').innerHTML, /The Electric State/);
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(calls.length, 2);
-  assert.deepEqual(calls[1].body, { key: 'movie_102', action: 'undo', title: 'The Electric State' });
+  assert.equal(calls[1].body.key, 'movie_102');
+  assert.equal(calls[1].body.action, 'undo');
+  assert.equal(calls[1].body.title, 'The Electric State');
+  assert.equal(calls[1].body.type, 'movie');
+  assert.equal(calls[1].body.section, 'neu');
+  assert.equal(calls[1].body.item && calls[1].body.item.tmdb_id, 102);
 });
 
 test('pickBestYoutubeKey bevorzugt offiziellen deutschen Trailer vor englischem Teaser und openTrailerModal bettet YouTube ein', async () => {
