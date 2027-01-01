@@ -2979,9 +2979,15 @@ body.mag-open { overflow: hidden; }
   margin-left: auto;
   padding: 0 12px;
 }
+body.has-mini-bar .undo-bar {
+  bottom: calc(var(--safe-bottom) + 88px);
+}
 @media (max-width: 639px) {
   .undo-bar {
     bottom: calc(var(--safe-bottom) + 74px);
+  }
+  body.has-mini-bar .undo-bar {
+    bottom: calc(var(--safe-bottom) + 150px);
   }
 }
 @keyframes undo-bar-in { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
