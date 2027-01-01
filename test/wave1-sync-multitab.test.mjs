@@ -240,3 +240,109 @@ test('w1: syncBannerBtn zeigt Busy-Zustand waehrend aktivem Retry', async () => 
   assert.equal(btn.disabled, false);
   assert.equal(btn.getAttribute('aria-busy'), 'false');
 });
+
+test('w1: Listenwechsel loest wartende syncWaiters und syncRetryBusy sauber auf (kein Deadlock)', async () => {
+  const { ctx, getEl, keyA } = createHarness({}, () => new Promise(() => {}));
+  const keyB = 'b'.repeat(40);
+  vm.runInContext(`
+    SYNC_KEY = '${keyA}';
+    SYNC_ENABLED = true;
+    syncProblem = 'fail';
+    lsSet('watchlist_sync_key', '${keyA}');
+  `, ctx);
+  ctx.setupOfflineAndInstallUi();
+  const btn = getEl('syncBannerBtn');
+  btn.dispatchEvent({ type: 'click' });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(btn.disabled, true);
+  assert.equal(vm.runInContext('syncRetryBusy', ctx), true);
+  // Switch key while sync is stuck in-flight
+  const p = ctx.applySyncKey(keyB);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(vm.runInContext('syncRetryBusy', ctx), false);
+  assert.equal(btn.disabled, false);
+  assert.equal(btn.getAttribute('aria-busy'), 'false');
+  void p;
+});
+
+test('w1: restorePreviousSyncList schreibt STORAGE_KEY vor watchlist_sync_key und plant keinen Retry bei auth/too_large', () => {
+  const writeOrder = [];
+  const { ctx, storage, keyA } = createHarness();
+  const origSet = ctx.localStorage.setItem;
+  ctx.localStorage.setItem = (k, v) => {
+    writeOrder.push(k);
+    origSet(k, v);
+  };
+  const keyB = 'b'.repeat(40);
+  vm.runInContext(`
+    SYNC_KEY = '${keyB}';
+    SYNC_ENABLED = true;
+    lsSet('watchlist_sync_key', '${keyB}');
+    lsSet(STORAGE_KEY, JSON.stringify([{ id: 'b1', title: 'B' }]));
+  `, ctx);
+  writeOrder.length = 0;
+  vm.runInContext(`
+    restorePreviousSyncList({
+      key: '${keyA}',
+      items: [{ id: 'a1', title: 'A', updatedAt: 10 }],
+      deletedItems: [],
+      magazine: null,
+      activeMagProvider: 'all',
+      familyOverlap: { memberCount: 2, overlaps: [], sharedPicks: [] },
+      syncProblem: 'too_large',
+      unsent: '1',
+    });
+  `, ctx);
+  const idxItems = writeOrder.indexOf('watchlist_items');
+  const idxUnsent = writeOrder.indexOf('watchlist_unsent');
+  const idxKey = writeOrder.indexOf('watchlist_sync_key');
+  assert.ok(idxItems >= 0 && idxItems < idxKey, 'watchlist_items muss vor watchlist_sync_key geschrieben werden');
+  assert.ok(idxUnsent >= 0 && idxUnsent < idxKey, 'watchlist_unsent muss vor watchlist_sync_key geschrieben werden');
+  assert.equal(vm.runInContext('retryTimer', ctx), null, 'Kein Auto-Retry bei too_large');
+  assert.equal(JSON.parse(storage.get('watchlist_items'))[0].id, 'a1');
+});
+
+test('w1: HTTP 403 setzt auth ohne Auto-Retry; saveItems in veraltetem Tab setzt keinen UNSENT_KEY', async () => {
+  const { ctx, storage, keyA } = createHarness({}, async () => ({ ok: false, status: 403, json: async () => ({ error: 'forbidden' }) }));
+  vm.runInContext(`
+    SYNC_KEY = '${keyA}';
+    SYNC_ENABLED = true;
+    lsSet('watchlist_sync_key', '${keyA}');
+  `, ctx);
+  await ctx.syncWithServer();
+  assert.equal(vm.runInContext('syncProblem', ctx), 'auth');
+  assert.equal(vm.runInContext('retryTimer', ctx), null);
+
+  const keyB = 'b'.repeat(40);
+  storage.set('watchlist_sync_key', keyB);
+  storage.delete('watchlist_unsent');
+  vm.runInContext('saveItems();', ctx);
+  assert.equal(storage.has('watchlist_unsent'), false, 'Veralteter Tab darf watchlist_unsent nicht setzen');
+});
+
+test('w1: Cross-Tab STORAGE_KEY-Event uebernimmt fremde Aenderung, aber schreibt bei gleichem Stand nicht zurueck', () => {
+  let setCalls = 0;
+  const { ctx, storage, keyA } = createHarness({
+    watchlist_sync_key: keyA,
+    watchlist_items: JSON.stringify([{ id: '1', title: 'Neu', updatedAt: 20 }]),
+    watchlist_deleted: '[]',
+  });
+  const origSet = ctx.localStorage.setItem;
+  ctx.localStorage.setItem = (k, v) => {
+    if (k === 'watchlist_items' || k === 'watchlist_deleted') setCalls++;
+    origSet(k, v);
+  };
+  vm.runInContext(`
+    SYNC_KEY = '${keyA}';
+    SYNC_ENABLED = true;
+    items = [{ id: '1', title: 'Alt', updatedAt: 10 }];
+    deletedItems = [];
+  `, ctx);
+  ctx.setupOfflineAndInstallUi();
+  ctx.window.dispatchStorage('watchlist_items', storage.get('watchlist_items'));
+  assert.equal(vm.runInContext('items[0].title', ctx), 'Neu');
+  const afterFirst = setCalls;
+  // Identischer Stand darf keine erneute Rueckschreibung ausloesen (Endlosschleifen-Schutz)
+  ctx.window.dispatchStorage('watchlist_items', storage.get('watchlist_items'));
+  assert.equal(setCalls, afterFirst);
+});

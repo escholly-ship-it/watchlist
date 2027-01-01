@@ -630,10 +630,12 @@ function restorePreviousSyncList(snapshot) {
   syncRunId++;
   syncRunning = false;
   syncAgain = false;
+  syncRetryBusy = false;
   clearTimeout(retryTimer);
   retryTimer = null;
   clearTimeout(syncSpinTimer);
   if (syncStatus === 'syncing') setSyncStatus('idle');
+  resolveSyncWaiters(false);
   SYNC_KEY = snapshot.key;
   SYNC_ENABLED = true;
   items = Array.isArray(snapshot.items) ? snapshot.items.map((it) => ({ ...it })) : [];
@@ -649,10 +651,14 @@ function restorePreviousSyncList(snapshot) {
   }
   if (tonightMood === 'shared' && familyOverlapMap.size === 0) tonightMood = 'all';
   if (activeListOccasion === 'shared' && familyOverlapMap.size === 0) activeListOccasion = 'all';
-  lsSet('watchlist_sync_key', SYNC_KEY);
+  // Reihenfolge (Cross-Tab-Datenschutz): zuerst Daten & UNSENT_KEY fuer die
+  // wiederhergestellte Liste schreiben, erst danach watchlist_sync_key umschalten,
+  // damit kein zweiter Tab B-Eintraege unter Key A uebernimmt.
+  lsSet(STORAGE_KEY, JSON.stringify(items));
+  lsSet(DELETED_KEY, JSON.stringify(deletedItems));
   if (snapshot.unsent != null) lsSet(UNSENT_KEY, snapshot.unsent);
   else lsRemove(UNSENT_KEY);
-  saveItemsLocal();
+  lsSet('watchlist_sync_key', SYNC_KEY);
 
   const params = new URLSearchParams(window.location.search);
   params.set('key', SYNC_KEY);
@@ -665,7 +671,7 @@ function restorePreviousSyncList(snapshot) {
   renderFilterBar();
   renderWatchlist();
   renderMagazinePill();
-  if (snapshot.unsent === '1') {
+  if (snapshot.unsent === '1' && syncProblem !== 'auth' && syncProblem !== 'too_large') {
     retryIndex = 0;
     scheduleRetry();
   }
@@ -704,10 +710,12 @@ async function applySyncKey(rawInput, opts = {}) {
     syncRunId++;
     syncRunning = false;
     syncAgain = false;
+    syncRetryBusy = false;
     clearTimeout(retryTimer);
     retryTimer = null;
     clearTimeout(syncSpinTimer);
     if (syncStatus === 'syncing') setSyncStatus('idle');
+    resolveSyncWaiters(false);
     items = [];
     deletedItems = [];
     magazine = null;
@@ -1566,6 +1574,10 @@ function pullFromServer() {
 
 function saveItems() {
   localChangeSeq++;
+  if (!isStorageKeyOwner()) {
+    syncFromOtherTabKey();
+    return;
+  }
   if (SYNC_ENABLED) lsSet(UNSENT_KEY, '1');
   saveItemsLocal();
   retryIndex = 0;
@@ -6864,7 +6876,9 @@ function setupOfflineAndInstallUi() {
           const otherLive = JSON.parse(lsGet(STORAGE_KEY) || '[]');
           const otherDel = JSON.parse(lsGet(DELETED_KEY) || '[]');
           if (!Array.isArray(otherLive) || !Array.isArray(otherDel)) return;
-          const merged = SyncMerge.mergeItems(allLocalItems(), otherLive.concat(otherDel));
+          const currentAll = allLocalItems();
+          const merged = SyncMerge.mergeItems(currentAll, otherLive.concat(otherDel));
+          if (SyncMerge.sameState(currentAll, merged)) return;
           applyMerged(merged);
           renderFilterBar();
           renderShortlist();
