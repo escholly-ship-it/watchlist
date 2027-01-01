@@ -322,7 +322,8 @@ test('w1: HTTP 403 setzt auth ohne Auto-Retry; saveItems in veraltetem Tab setzt
 
 test('w1: Cross-Tab STORAGE_KEY-Event uebernimmt fremde Aenderung, aber schreibt bei gleichem Stand nicht zurueck', () => {
   let setCalls = 0;
-  const { ctx, storage, keyA } = createHarness({
+  const keyA = 'a'.repeat(40);
+  const { ctx, storage } = createHarness({
     watchlist_sync_key: keyA,
     watchlist_items: JSON.stringify([{ id: '1', title: 'Neu', updatedAt: 20 }]),
     watchlist_deleted: '[]',
