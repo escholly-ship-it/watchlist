@@ -2189,13 +2189,13 @@ function renderFilterBar() {
 
 // ---- Mobbin #424 M13: 2-Pane Facetten-Filter (Anbieter | Genre | Laufzeit | Stimmung) ----
 const GENRE_FACET_META = {
-  action: { label: 'Action', ids: [28, 12, 10759], re: /\b(action|abenteuer|adventure|mission|kampf|agent|spion)\b/i },
-  drama: { label: 'Drama', ids: [18], re: /\b(drama|schicksal|familie|biografie|history|geschichte)\b/i },
-  comedy: { label: 'Komödie', ids: [35], re: /\b(komödie|comedy|humor|satire|witzig|lach)\b/i },
-  thriller: { label: 'Thriller', ids: [80, 53, 9648, 27], re: /\b(thriller|krimi|crime|mystery|mord|ermittl|horror|düster|suspense)\b/i },
-  scifi: { label: 'Sci-Fi', ids: [878, 14, 10765], re: /\b(sci-?fi|science[- ]fiction|fantasy|weltraum|zukunft|dystop|magie)\b/i },
-  doc: { label: 'Doku', ids: [99, 36], re: /\b(doku|documentary|wissen|reportage|natur|histor)\b/i },
-  family: { label: 'Familie', ids: [10751, 16, 10762], re: /\b(familie|family|animation|kinder|kids|trickfilm)\b/i },
+  action: { label: 'Action', ids: [28, 12, 10759], re: /\b(action\w*|abenteuer\w*|adventure|mission\w*|kämpf\w*|kampf\w*|agent\w*|spion\w*)\b/i },
+  drama: { label: 'Drama', ids: [18], re: /\b(drama\w*|dramatisch\w*|schicksal\w*|familiendrama\w*|biografi\w*|history|geschichte\w*)\b/i },
+  comedy: { label: 'Komödie', ids: [35], re: /\b(komödi\w*|komisch\w*|comedy|humor\w*|satir\w*|witzig\w*|lach\w*)\b/i },
+  thriller: { label: 'Thriller', ids: [80, 53, 9648, 27], re: /\b(thriller\w*|krimi\w*|crime|mystery|mord\w*|ermittl\w*|horror\w*|düster\w*|suspense|spannung\w*|spannend\w*)\b/i },
+  scifi: { label: 'Sci-Fi', ids: [878, 14, 10765], re: /\b(sci-?fi|science[- ]fiction|fantasy|weltraum\w*|zukunft\w*|dystopi\w*|magi\w*)\b/i },
+  doc: { label: 'Doku', ids: [99, 36], re: /\b(doku\w*|documentar\w*|wissen\w*|reportag\w*|natur\w*|histor\w*)\b/i },
+  family: { label: 'Familie', ids: [10751, 16, 10762], re: /\b(familienfilm\w*|family|animation\w*|animiert\w*|kinderfilm\w*|kinder\w*|kids|trickfilm\w*)\b/i },
 };
 
 const RUNTIME_FACET_LABELS = {
@@ -2218,11 +2218,14 @@ function matchesGenreFacet(item, genreKey) {
   const spec = GENRE_FACET_META[genreKey];
   if (!spec) return true;
   const genreIds = Array.isArray(item.genreIds) ? item.genreIds : (Array.isArray(item.genre_ids) ? item.genre_ids : []);
-  if (genreIds.some(id => spec.ids.includes(Number(id)))) return true;
+  // Strukturierte TMDB-Genre-IDs sind maßgeblich — nie in den Overview-Text fallen
+  // (verhindert z. B. Thriller über eine Familie unter „Leicht“).
+  if (genreIds.length > 0) return genreIds.some(id => spec.ids.includes(Number(id)));
   const genres = Array.isArray(item.genres)
-    ? item.genres.map(g => (typeof g === 'string' ? g : (g && g.name ? g.name : ''))).join(' ')
+    ? item.genres.map(g => (typeof g === 'string' ? g : (g && g.name ? g.name : ''))).filter(Boolean).join(' ')
     : '';
-  const hay = `${genres} ${item.title || ''} ${item.overview || ''}`;
+  if (genres) return spec.re.test(genres);
+  const hay = `${item.title || ''} ${item.overview || ''}`;
   return spec.re.test(hay);
 }
 
@@ -2546,7 +2549,8 @@ let familyMemberCount = 0;
 let familyOverlaps = [];
 let familyOverlapMap = new Map();
 let familySharedPicks = [];
-let tonightMood = 'all'; // 'all' | 'shared' | 'short' | 'light' | 'tense' | 'free'
+let tonightMood = 'all'; // Rueckwaertskompatibler Einzel-Status
+const tonightFilters = new Set(); // Kombinierbare Filter: shared, short, free + exklusiv light | tense
 let liveSubMode = 'live'; // 'live' | 'primetime'
 let liveSubModeManual = false;
 
@@ -2613,21 +2617,50 @@ async function fetchFamilyOverlap() {
   }
 }
 
+function toggleTonightFilter(filterId) {
+  if (!filterId || filterId === 'all') {
+    tonightFilters.clear();
+    tonightMood = 'all';
+    tonightPickIndex = 0;
+    return;
+  }
+  if (tonightFilters.has(filterId)) {
+    tonightFilters.delete(filterId);
+  } else {
+    if (filterId === 'light') tonightFilters.delete('tense');
+    else if (filterId === 'tense') tonightFilters.delete('light');
+    tonightFilters.add(filterId);
+  }
+  tonightMood = tonightFilters.size === 1 ? [...tonightFilters][0] : (tonightFilters.size === 0 ? 'all' : 'multi');
+  tonightPickIndex = 0;
+}
+
 function getTonightCandidates(mood) {
-  const activeMoodKey = mood || tonightMood || 'all';
   const openItems = items.filter(i => !i.watched);
   if (openItems.length === 0) return [];
+  const activeSet = new Set();
+  if (typeof mood === 'string' && mood && mood !== 'all' && mood !== 'multi') {
+    activeSet.add(mood);
+  } else if (tonightFilters.size > 0) {
+    tonightFilters.forEach((f) => activeSet.add(f));
+  } else if (tonightMood && tonightMood !== 'all' && tonightMood !== 'multi') {
+    activeSet.add(tonightMood);
+  }
   let pool = openItems;
-  if (activeMoodKey === 'shared') {
-    pool = openItems.filter(i => !!getOverlapForItem(i));
-  } else if (activeMoodKey === 'short') {
-    pool = openItems.filter(i => (Number(i.runtime) || 0) > 0 && Number(i.runtime) <= 105);
-  } else if (activeMoodKey === 'light') {
-    pool = openItems.filter(i => matchesMoodFacet(i, 'light'));
-  } else if (activeMoodKey === 'tense') {
-    pool = openItems.filter(i => matchesMoodFacet(i, 'tense'));
-  } else if (activeMoodKey === 'free') {
-    pool = openItems.filter(i => FREE_SERVICE_IDS.has(i.serviceId));
+  if (activeSet.has('shared')) {
+    pool = pool.filter(i => !!getOverlapForItem(i));
+  }
+  if (activeSet.has('short')) {
+    pool = pool.filter(i => (Number(i.runtime) || 0) > 0 && Number(i.runtime) <= 105);
+  }
+  if (activeSet.has('light')) {
+    pool = pool.filter(i => matchesMoodFacet(i, 'light'));
+  }
+  if (activeSet.has('tense')) {
+    pool = pool.filter(i => matchesMoodFacet(i, 'tense'));
+  }
+  if (activeSet.has('free')) {
+    pool = pool.filter(i => FREE_SERVICE_IDS.has(i.serviceId));
   }
   return [...pool].sort((a, b) => {
     const aShared = getOverlapForItem(a) ? 1 : 0;
@@ -2734,9 +2767,33 @@ function renderActiveFilterChips() {
   });
 }
 
-// W16 / v33: Ruhige 3-Vorschläge-Abendwahl (mit Gemeinsam-Schnittmenge & Stimmungs-Filter)
+function captureContainerFocus(container, attrList) {
+  const active = typeof document !== 'undefined' ? document.activeElement : null;
+  if (!active || !container || typeof container.contains !== 'function' || !container.contains(active)) return null;
+  if (active.id) return `#${active.id}`;
+  for (let i = 0; i < attrList.length; i++) {
+    const attr = attrList[i];
+    const val = active.getAttribute && active.getAttribute(attr);
+    if (val != null) return `[${attr}="${val}"]`;
+  }
+  return null;
+}
+
+function restoreContainerFocus(container, selector, fallbackSelector) {
+  if (!selector || !container || typeof container.querySelector !== 'function') return;
+  let target = container.querySelector(selector);
+  if (!target || target.disabled) {
+    target = fallbackSelector ? container.querySelector(fallbackSelector) : null;
+  }
+  if (target && !target.disabled && typeof target.focus === 'function') {
+    try { target.focus({ preventScroll: true }); } catch (_) { target.focus(); }
+  }
+}
+
+// W16 / v33 / w4: Ruhige 3-Vorschläge-Abendwahl (kombinierbare Filter & Fokus-Erhalt)
 function renderTonightFocus() {
   if (!$tonightFocusSection || !$tonightFocusCard) return;
+  const focusSel = captureContainerFocus($tonightFocusCard, ['data-tonight-mood', 'data-tonight-id', 'data-tonight-reset']);
   syncSharedOccasionButton();
   const allOpen = items.filter(i => !i.watched);
   if (activeMainView !== 'list' || allOpen.length === 0 || isListFiltered()) {
@@ -2744,9 +2801,12 @@ function renderTonightFocus() {
     return;
   }
   const sharedTotal = allOpen.filter(i => !!getOverlapForItem(i)).length;
-  if (tonightMood === 'shared' && sharedTotal === 0) tonightMood = 'all';
+  if (sharedTotal === 0) {
+    tonightFilters.delete('shared');
+    if (tonightMood === 'shared') tonightMood = tonightFilters.size === 1 ? [...tonightFilters][0] : (tonightFilters.size === 0 ? 'all' : 'multi');
+  }
 
-  const candidates = getTonightCandidates(tonightMood);
+  const candidates = getTonightCandidates();
   const pageSize = 3;
   const maxStart = candidates.length > pageSize ? candidates.length : 1;
   const startIdx = candidates.length > 0 ? (tonightPickIndex % maxStart) : 0;
@@ -2766,8 +2826,9 @@ function renderTonightFocus() {
     { id: 'free', label: 'Gratis' },
   );
 
+  const anyActive = tonightFilters.size > 0 || (tonightMood && tonightMood !== 'all' && tonightMood !== 'multi');
   const moodHtml = moodDefs.map((m) => {
-    const active = tonightMood === m.id;
+    const active = m.id === 'all' ? !anyActive : (tonightFilters.has(m.id) || tonightMood === m.id);
     return `<button type="button" class="tonight-mood-chip${active ? ' active' : ''}" data-tonight-mood="${m.id}" aria-pressed="${String(active)}">${esc(m.label)}</button>`;
   }).join('');
 
@@ -2792,7 +2853,7 @@ function renderTonightFocus() {
           </span>
         </button>`;
     }).join('')}</div>`
-    : `<div class="tonight-empty-note">Kein passender Titel für diese Auswahl. Wähle „Alle“ für neue Vorschläge.</div>`;
+    : `<div class="tonight-picks-grid"><div class="tonight-empty-note"><span>Kein passender Titel für diese Auswahl.</span> <button type="button" class="tonight-reset-btn" data-tonight-reset="1">Filter zurücksetzen</button></div></div>`;
 
   const subText = candidates.length > 3
     ? `${candidates.length} passende Titel`
@@ -2808,7 +2869,7 @@ function renderTonightFocus() {
       </div>
       <button type="button" class="tonight-shuffle-btn" id="tonightNextBtn" aria-label="Neue 3 Vorschläge"${candidates.length <= 3 ? ' disabled' : ''}>↻ 3 neue</button>
     </div>
-    <div class="tonight-mood-bar" role="group" aria-label="Abend-Stimmung wählen">${moodHtml}</div>
+    <div class="tonight-mood-bar" role="group" aria-label="Abend-Filter kombinieren">${moodHtml}</div>
     ${picksHtml}
   `;
 
@@ -2821,9 +2882,18 @@ function renderTonightFocus() {
     });
     $tonightFocusCard.querySelectorAll('[data-tonight-mood]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        tonightMood = btn.dataset.tonightMood || 'all';
-        tonightPickIndex = 0;
+        toggleTonightFilter(btn.dataset.tonightMood || 'all');
         renderTonightFocus();
+      });
+    });
+    $tonightFocusCard.querySelectorAll('[data-tonight-reset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        toggleTonightFilter('all');
+        renderTonightFocus();
+        const allChip = $tonightFocusCard.querySelector && $tonightFocusCard.querySelector('[data-tonight-mood="all"]');
+        if (allChip && typeof allChip.focus === 'function') {
+          try { allChip.focus({ preventScroll: true }); } catch (_) { allChip.focus(); }
+        }
       });
     });
   }
@@ -2834,6 +2904,7 @@ function renderTonightFocus() {
       renderTonightFocus();
     });
   }
+  restoreContainerFocus($tonightFocusCard, focusSel, '[data-tonight-reset="1"]');
 }
 
 // Mobbin #422 M5: Retro/Tiimo horizontaler Wochen-Chronologie-Streifen
@@ -5032,6 +5103,7 @@ function renderLiveView(nowDate = new Date()) {
   if (!$liveView) return;
   if (activeMainView !== 'live' && activeMainView !== 'primetime') return;
 
+  const focusSel = captureContainerFocus($liveView, ['data-live-mode', 'data-live-track', 'data-live-refresh', 'data-live-id']);
   const viewMode = activeMainView;
   indexLiveTvData(liveTvData, nowDate);
   const { minutes } = berlinNowParts(nowDate);
@@ -5113,6 +5185,7 @@ function renderLiveView(nowDate = new Date()) {
     ${modeSwitchHtml}
     <div class="live-filter-bar" role="group" aria-label="Empfangsweg filtern">${filterChips}</div>
     ${cardsHtml}`;
+  restoreContainerFocus($liveView, focusSel, '[data-live-mode="live"]');
 }
 
 function handleLivePrimaryAction(item) {

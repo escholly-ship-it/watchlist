@@ -6225,11 +6225,30 @@ html[data-theme="light"] .tonight-pick-shared {
   color: #15803d;
 }
 .tonight-empty-note {
-  padding: 12px;
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
   border-radius: 12px;
   background: var(--surface-2);
   color: var(--text-muted);
   font-size: var(--fs-sm);
+}
+.tonight-reset-btn {
+  min-height: 48px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.tonight-reset-btn:hover {
+  background: var(--surface-4);
 }
 
 /* Gemeinsam-Hinweis auf Poster-Karte & im Detail */
