@@ -2755,6 +2755,22 @@ function isListFiltered() {
   );
 }
 
+function resetAllListFilters() {
+  quickSearchQuery = '';
+  if ($quickSearchInput) $quickSearchInput.value = '';
+  if ($quickSearchClear) $quickSearchClear.classList.add('hidden');
+  if ($quickSearchKbd) $quickSearchKbd.classList.remove('hidden');
+  activeFilter = 'all';
+  activeService = null;
+  activeListOccasion = 'all';
+  activeGenre = 'all';
+  activeRuntime = 'all';
+  activeMood = 'all';
+  activeSort = 'added';
+  renderFilterBar();
+  renderWatchlist();
+}
+
 function renderActiveFilterChips() {
   if (!$activeFilterChips) return;
   $activeFilterChips.replaceChildren();
@@ -2815,6 +2831,15 @@ function renderActiveFilterChips() {
     return;
   }
   $activeFilterChips.classList.remove('hidden');
+  // W28: Kompaktes Filter-Zähler-Badge + 1-Klick „Alle zurücksetzen“
+  const countBadge = document.createElement('span');
+  countBadge.className = 'active-filter-count';
+  countBadge.setAttribute('data-active-filter-count', String(chips.length));
+  countBadge.setAttribute('role', 'status');
+  countBadge.setAttribute('aria-live', 'polite');
+  countBadge.textContent = `${chips.length} Filter aktiv`;
+  $activeFilterChips.appendChild(countBadge);
+
   chips.forEach((c) => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -2827,6 +2852,16 @@ function renderActiveFilterChips() {
     });
     $activeFilterChips.appendChild(btn);
   });
+
+  if (chips.length >= 1) {
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'active-filter-reset';
+    resetBtn.setAttribute('data-reset-all-filters', '1');
+    resetBtn.textContent = 'Alle zurücksetzen';
+    resetBtn.addEventListener('click', () => resetAllListFilters());
+    $activeFilterChips.appendChild(resetBtn);
+  }
 }
 
 function captureContainerFocus(container, attrList) {
@@ -3686,6 +3721,42 @@ function closeDesktopInspector(opts = {}) {
   document.querySelectorAll('.card.is-selected').forEach((el) => el.classList.remove('is-selected'));
 }
 
+function detailBookmarkAnchorHtml(item) {
+  const onSl = isOnShortlist(item.id);
+  const full = !onSl && isShortlistFull();
+  const label = onSl ? 'Gemerkt' : 'Merken';
+  const aria = onSl ? 'Gemerkt — von Shortlist entfernen' : 'Merken — auf Shortlist setzen';
+  return `<button type="button" class="detail-bookmark-anchor${onSl ? ' is-saved' : ''}" data-detail-bookmark="1" data-id="${escAttr(item.id)}" aria-pressed="${onSl}" aria-label="${escAttr(aria)}"${full ? ' disabled title="Shortlist voll (max 5)"' : ''}><span class="detail-bookmark-icon" aria-hidden="true">${onSl ? '★' : '☆'}</span><span class="detail-bookmark-label">${label}</span></button>`;
+}
+
+function syncDetailBookmarkUi(container, item) {
+  if (!container || !item) return;
+  const onSl = isOnShortlist(item.id);
+  const full = !onSl && isShortlistFull();
+  const anchor = container.querySelector('.detail-bookmark-anchor');
+  if (anchor) {
+    anchor.classList.toggle('is-saved', onSl);
+    anchor.setAttribute('aria-pressed', String(onSl));
+    anchor.setAttribute('aria-label', onSl ? 'Gemerkt — von Shortlist entfernen' : 'Merken — auf Shortlist setzen');
+    anchor.disabled = full;
+    if (full) anchor.setAttribute('title', 'Shortlist voll (max 5)');
+    else anchor.removeAttribute('title');
+    const iconEl = anchor.querySelector('.detail-bookmark-icon');
+    const labelEl = anchor.querySelector('.detail-bookmark-label');
+    if (iconEl) iconEl.textContent = onSl ? '★' : '☆';
+    if (labelEl) labelEl.textContent = onSl ? 'Gemerkt' : 'Merken';
+  }
+  const slBtn = container.querySelector('.btn-shortlist');
+  if (slBtn) {
+    slBtn.classList.toggle('on-shortlist', onSl);
+    slBtn.setAttribute('aria-pressed', String(onSl));
+    slBtn.disabled = full;
+    if (full) slBtn.setAttribute('title', 'Shortlist voll (max 5)');
+    else slBtn.removeAttribute('title');
+    slBtn.textContent = onSl ? '★ Shortlist' : '☆ Shortlist';
+  }
+}
+
 async function openDetail(item) {
   const requestId = ++detailRequestId;
   activeDetailItem = item;
@@ -3746,7 +3817,10 @@ async function openDetail(item) {
   const titleId = useInspector ? 'detailInspectorTitle' : 'detailModalTitle';
   const overlap = !item.watched ? getOverlapForItem(item) : null;
   $content.innerHTML = `
-    <div class="detail-head" id="detailHead">${detailHeadHtml(item, svc)}</div>
+    <div class="detail-top-bar">
+      <div class="detail-head" id="detailHead">${detailHeadHtml(item, svc)}</div>
+      ${!item.watched ? detailBookmarkAnchorHtml(item) : ''}
+    </div>
     <h2 class="detail-title" id="${titleId}">${esc(item.title)}</h2>
     <div class="detail-meta">
       ${ratingPct ? `<span class="detail-match">${ratingPct}% Match</span>` : ''}
@@ -3805,11 +3879,20 @@ async function openDetail(item) {
     });
   }
 
+  const $bookmarkAnchor = $content.querySelector('.detail-bookmark-anchor');
+  if ($bookmarkAnchor) {
+    $bookmarkAnchor.addEventListener('click', () => {
+      toggleCardShortlist(item);
+      syncDetailBookmarkUi($content, item);
+    });
+  }
+
   const $shortlistBtn = $content.querySelector('.btn-shortlist');
   if ($shortlistBtn) {
     $shortlistBtn.addEventListener('click', () => {
       if (!useInspector) closeDetailModal();
       toggleCardShortlist(item);
+      syncDetailBookmarkUi($content, item);
       if (useInspector && inspectedItemId === item.id) openDetail(item);
     });
   }
