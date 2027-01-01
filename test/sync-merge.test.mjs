@@ -238,6 +238,25 @@ test('w2: aelterer Client ohne fieldUpdatedAt wird nicht durch aelteren Feld-Zei
   assert.equal(out.watched, true);
 });
 
+test('w2: Entfernen von pinnedServiceId mit neuerem fieldUpdatedAt setzt serviceId sauber zurueck', () => {
+  const pinned = t('a1', {
+    pinnedServiceId: 'sky',
+    serviceId: 'sky',
+    providers: { flat: ['netflix'], checkedAt: NOW - 500 },
+    updatedAt: NOW - 10,
+    fieldUpdatedAt: { pinnedServiceId: NOW - 200 },
+  });
+  const unpinned = t('a1', {
+    serviceId: 'netflix',
+    providers: { flat: ['netflix'], checkedAt: NOW - 500 },
+    updatedAt: NOW - 50,
+    fieldUpdatedAt: { pinnedServiceId: NOW - 50 },
+  });
+  const out = mergeItems([pinned], [unpinned], NOW)[0];
+  assert.equal(out.pinnedServiceId, undefined);
+  assert.equal(out.serviceId, 'netflix');
+});
+
 test('w2: applyProviders in app.js veraendert updatedAt nicht', () => {
   const appSrc = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
   const fnMatch = appSrc.match(/function applyProviders\(item, providers\) \{[\s\S]*?\n\}/);

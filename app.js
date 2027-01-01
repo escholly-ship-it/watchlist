@@ -634,7 +634,7 @@ function closeSyncModal() {
 }
 
 function restorePreviousSyncList(snapshot) {
-  if (!snapshot || !snapshot.key) return;
+  if (!snapshot || (!snapshot.key && !snapshot.unlinked)) return;
   syncSwitchEpoch++;
   syncRunId++;
   syncRunning = false;
@@ -645,8 +645,10 @@ function restorePreviousSyncList(snapshot) {
   clearTimeout(syncSpinTimer);
   if (syncStatus === 'syncing') setSyncStatus('idle');
   resolveSyncWaiters(false);
-  SYNC_KEY = snapshot.key;
-  SYNC_ENABLED = true;
+  SYNC_KEY = snapshot.key || null;
+  SYNC_ENABLED = Boolean(SYNC_KEY);
+  lastSyncRev = snapshot.lastSyncRev || null;
+  lastOverlapFetchAt = 0;
   items = Array.isArray(snapshot.items) ? snapshot.items.map((it) => ({ ...it })) : [];
   deletedItems = Array.isArray(snapshot.deletedItems) ? snapshot.deletedItems.map((it) => ({ ...it })) : [];
   magazine = snapshot.magazine || null;
@@ -667,11 +669,14 @@ function restorePreviousSyncList(snapshot) {
   lsSet(DELETED_KEY, JSON.stringify(deletedItems));
   if (snapshot.unsent != null) lsSet(UNSENT_KEY, snapshot.unsent);
   else lsRemove(UNSENT_KEY);
-  lsSet('watchlist_sync_key', SYNC_KEY);
+  if (SYNC_KEY) lsSet('watchlist_sync_key', SYNC_KEY);
+  else lsRemove('watchlist_sync_key');
 
   const params = new URLSearchParams(window.location.search);
-  params.set('key', SYNC_KEY);
-  window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
+  if (SYNC_KEY) params.set('key', SYNC_KEY);
+  else params.delete('key');
+  const nextQuery = params.toString();
+  window.history.replaceState({}, '', `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}`);
 
   syncProblem = snapshot.syncProblem || null;
   firstSyncPending = false;
@@ -681,7 +686,7 @@ function restorePreviousSyncList(snapshot) {
   renderFilterBar();
   renderWatchlist();
   renderMagazinePill();
-  if (snapshot.unsent === '1' && syncProblem !== 'auth' && syncProblem !== 'too_large') {
+  if (SYNC_ENABLED && snapshot.unsent === '1' && syncProblem !== 'auth' && syncProblem !== 'too_large') {
     retryIndex = 0;
     scheduleRetry();
   }
@@ -695,13 +700,15 @@ async function applySyncKey(rawInput, opts = {}) {
     return;
   }
   $syncKeyError.classList.add('hidden');
-  // WL-33: Wechsel auf einen anderen Schluessel — die lokale Liste gehoert
-  // zum alten Schluessel und liegt dort; sie darf nicht in die neue Liste
-  // hineingemischt werden (wie bisher: Server-Stand des neuen Schluessels).
-  const switching = Boolean(SYNC_KEY && SYNC_KEY !== parsed);
+  // WL-33: Wechsel auf einen anderen Schluessel (auch von unverbundener lokaler Liste!) —
+  // die bisherige lokale Liste darf nicht in die neue Liste hineingemischt werden.
+  const hadUnlinkedLocal = !SYNC_KEY && (items.length > 0 || deletedItems.length > 0 || hasStoredLocalItems());
+  const switching = Boolean((SYNC_KEY && SYNC_KEY !== parsed) || hadUnlinkedLocal);
   const prevSnapshot = switching
     ? {
-        key: SYNC_KEY,
+        key: SYNC_KEY || null,
+        unlinked: !SYNC_KEY,
+        lastSyncRev,
         items: items.map((it) => ({ ...it })),
         deletedItems: deletedItems.map((it) => ({ ...it })),
         magazine,
@@ -721,6 +728,8 @@ async function applySyncKey(rawInput, opts = {}) {
     syncRunning = false;
     syncAgain = false;
     syncRetryBusy = false;
+    lastSyncRev = null;
+    lastOverlapFetchAt = 0;
     clearTimeout(retryTimer);
     retryTimer = null;
     clearTimeout(syncSpinTimer);
@@ -1330,6 +1339,8 @@ function syncFromOtherTabKey(nextKeyArg, env) {
   resolveSyncWaiters(false);
   SYNC_KEY = nextKey;
   SYNC_ENABLED = true;
+  lastSyncRev = null;
+  lastOverlapFetchAt = 0;
   items = [];
   deletedItems = [];
   magazine = null;

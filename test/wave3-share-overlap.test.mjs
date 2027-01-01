@@ -165,3 +165,64 @@ test('w3: Graceful Wave-7-Hooks fuer PUT /sync rev/items und Magazine-Undo resto
   const ok = await ctx.sendMagazineFeedback('movie_1', 'undo', 'Test', { type: 'movie' });
   assert.equal(ok, false);
 });
+
+test('w3: applySyncKey trennt unverbundene lokale Liste sauber und stellt sie per Undo wieder her', async () => {
+  const incomingKey = 'c'.repeat(40);
+  const putPayloads = [];
+  let overlapCalls = 0;
+  const { ctx, storage } = createHarness(
+    { watchlist_items: JSON.stringify([{ id: 'loc1', tmdbId: 99, type: 'movie', title: 'Offline-Titel', watched: false }]) },
+    `?key=${incomingKey}`,
+    async (url, opts = {}) => {
+      if (String(url).includes('/family-overlap')) {
+        overlapCalls++;
+        return { ok: true, status: 200, json: async () => ({ memberCount: 2, overlaps: [], sharedPicks: [] }) };
+      }
+      if (String(url).includes('/sync') && opts.method === 'PUT') {
+        putPayloads.push(JSON.parse(opts.body));
+        return { ok: true, status: 200, json: async () => ({ ok: true, rev: 'rev-new' }) };
+      }
+      if (String(url).includes('/sync')) {
+        return { ok: true, status: 200, json: async () => ({ items: [{ id: 'srv1', tmdbId: 100, type: 'movie', title: 'Server-Titel', watched: false }], rev: 'rev-srv' }) };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    }
+  );
+  vm.runInContext(`
+    loadItemsLocal();
+    lastSyncRev = 'rev-stale';
+    lastOverlapFetchAt = Date.now();
+    globalThis.__capturedUndo = null;
+    const __origShowUndoBar = showUndoBar;
+    showUndoBar = (msg, fn, opts) => { globalThis.__capturedUndo = fn; return __origShowUndoBar(msg, fn, opts); };
+  `, ctx);
+  await ctx.applySyncKey(incomingKey);
+  assert.equal(putPayloads.length, 0, 'Offline-Liste darf nicht in fremde Watchlist hochgeladen werden');
+  const activeIds = vm.runInContext('items.map(it => it.id)', ctx);
+  assert.deepEqual(Array.from(activeIds), ['srv1']);
+  assert.equal(vm.runInContext('lastSyncRev', ctx), 'rev-srv');
+  assert.ok(overlapCalls >= 1, 'lastOverlapFetchAt-Throttle muss beim Listenwechsel zurueckgesetzt werden');
+
+  // Undo muss die unverbundene lokale Liste wiederherstellen und den Key entfernen
+  assert.equal(typeof ctx.__capturedUndo, 'function');
+  ctx.__capturedUndo();
+  assert.equal(vm.runInContext('SYNC_KEY', ctx), null);
+  assert.equal(vm.runInContext('SYNC_ENABLED', ctx), false);
+  assert.equal(storage.has('watchlist_sync_key'), false);
+  assert.deepEqual(Array.from(vm.runInContext('items.map(it => it.id)', ctx)), ['loc1']);
+  assert.equal(vm.runInContext('lastSyncRev', ctx), 'rev-stale');
+});
+
+test('w3: syncFromOtherTabKey setzt lastSyncRev und lastOverlapFetchAt zurueck', () => {
+  const keyA = 'a'.repeat(40);
+  const keyB = 'b'.repeat(40);
+  const { ctx, storage } = createHarness({ watchlist_sync_key: keyA }, `?key=${keyA}`);
+  storage.set('watchlist_sync_key', keyB);
+  vm.runInContext(`
+    lastSyncRev = 'rev-a';
+    lastOverlapFetchAt = Date.now() - 1000;
+    syncFromOtherTabKey(${JSON.stringify(keyB)}, { key: ${JSON.stringify(keyB)}, items: [], deleted: [] });
+  `, ctx);
+  assert.equal(vm.runInContext('SYNC_KEY', ctx), keyB);
+  assert.equal(vm.runInContext('lastSyncRev', ctx), null);
+});

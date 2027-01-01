@@ -1,4 +1,4 @@
-/* WATCHLIST Sync-Zusammenfuehrung (WL-33, v35) — reine Funktionen ohne DOM */
+/* WATCHLIST Sync-Zusammenfuehrung (WL-33, v38) — reine Funktionen ohne DOM */
 (function (root) {
   const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
   const SHORTLIST_MAX = 5;
@@ -78,6 +78,10 @@
     if (next !== w) {
       if (next.watched) next.shortlist = null;
       if (!next.watched && next.pinnedServiceId) next.serviceId = next.pinnedServiceId;
+      else if (!next.watched && w.pinnedServiceId && !next.pinnedServiceId) {
+        const fl = isObj(next.providers) && Array.isArray(next.providers.flat) ? next.providers.flat : [];
+        next.serviceId = fl.length > 0 ? fl[0] : (o.serviceId && o.serviceId !== w.pinnedServiceId ? o.serviceId : null);
+      }
     }
     return mergeProv(next, o);
   }
