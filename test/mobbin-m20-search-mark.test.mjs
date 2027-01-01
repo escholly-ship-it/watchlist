@@ -196,7 +196,7 @@ test('M20: Regex-Sonderzeichen, Umlaute und leere Suche funktionieren sauber', (
   assert.equal(el.textContent, '');
 });
 
-test('M20: createCard setzt <mark> bei aktivem quickSearchQuery und lässt ES2018-/SW-v34-Vertrag intakt', () => {
+test('M20: createCard setzt <mark> bei aktivem quickSearchQuery und lässt ES2018-/SW-v35-Vertrag intakt', () => {
   const { ctx } = createDomEnv();
   vm.runInContext(`
     quickSearchQuery = 'stranger';
@@ -210,13 +210,13 @@ test('M20: createCard setzt <mark> bei aktivem quickSearchQuery und lässt ES201
   assert.equal(titleEl.textContent, 'Stranger Things');
   assert.match(card.innerHTML, /<div class="card-title"><\/div>/);
 
-  assert.match(SW_SRC, /const CACHE_VERSION = 'v34';/);
-  assert.match(HTML_SRC, /style\.css\?v=34/);
-  assert.match(HTML_SRC, /sync-merge\.js\?v=34/);
-  assert.match(HTML_SRC, /app\.js\?v=34/);
-  assert.match(SW_SRC, /\.\/style\.css\?v=34/);
-  assert.match(SW_SRC, /\.\/sync-merge\.js\?v=34/);
-  assert.match(SW_SRC, /\.\/app\.js\?v=34/);
+  assert.match(SW_SRC, /const CACHE_VERSION = 'v35';/);
+  assert.match(HTML_SRC, /style\.css\?v=35/);
+  assert.match(HTML_SRC, /sync-merge\.js\?v=35/);
+  assert.match(HTML_SRC, /app\.js\?v=35/);
+  assert.match(SW_SRC, /\.\/style\.css\?v=35/);
+  assert.match(SW_SRC, /\.\/sync-merge\.js\?v=35/);
+  assert.match(SW_SRC, /\.\/app\.js\?v=35/);
   // Kein ES2020/ES2022/ES2023 in den neuen Helfern
   const helperBlock = APP_SRC.slice(APP_SRC.indexOf('function escapeRegExp'), APP_SRC.indexOf('function createCard'));
   assert.doesNotMatch(helperBlock, /\?\.|\?\?|replaceAll|matchAll|fromEntries|\.at\(|toSorted|toReversed|toSpliced|findLast|Object\.hasOwn/);
