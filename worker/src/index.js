@@ -375,7 +375,9 @@ export default {
         }
       }
       zaehleNutzung(env, ctx, apiKey, 'abrufe');
-      return jsonResponse({ items: Array.isArray(data) ? data : [], timestamp: Date.now() });
+      const liveItems = Array.isArray(data) ? data : [];
+      const rev = await computeSyncRev(liveItems);
+      return jsonResponse({ items: liveItems, rev, timestamp: Date.now() });
     }
 
     if (url.pathname === '/sync' && request.method === 'PUT') {
@@ -403,15 +405,27 @@ export default {
           return jsonResponse({ error: 'Storage temporarily unavailable' }, 503);
         }
       }
-      const merged = mergeItems(body.items, Array.isArray(stored) ? stored : [], Date.now());
+      const storedList = Array.isArray(stored) ? stored : [];
+      const baseRev = typeof body.baseRev === 'string' ? body.baseRev : '';
+      const storedRev = baseRev ? await computeSyncRev(storedList) : '';
+      const conflictResolved = Boolean(baseRev && storedRev && baseRev !== storedRev);
+      const merged = mergeItems(body.items, storedList, Date.now());
       try {
         await kvPut(env, kvKey, JSON.stringify(merged), budget);
       } catch (err) {
         console.error('sync KV write failed on PUT', apiKey.slice(0, 8), String(err));
         return jsonResponse({ error: 'Storage temporarily unavailable' }, 503);
       }
+      const rev = await computeSyncRev(merged);
       zaehleNutzung(env, ctx, apiKey, 'sendungen');
-      return jsonResponse({ ok: true, count: merged.length, timestamp: Date.now() });
+      return jsonResponse({
+        ok: true,
+        count: merged.length,
+        timestamp: Date.now(),
+        rev,
+        items: merged,
+        ...(conflictResolved ? { conflictResolved: true } : {}),
+      });
     }
 
     if (url.pathname === '/tmdb/search' && request.method === 'GET') {
@@ -486,6 +500,12 @@ export default {
 
 const MAX_FEEDBACK_BYTES = 4096;
 
+async function computeSyncRev(list) {
+  const bytes = new TextEncoder().encode(JSON.stringify(Array.isArray(list) ? list : []));
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash)).slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 async function handleMagazineFeedback(request, env, apiKey, budget = createBudget()) {
   const raw = await readBodyCapped(request, MAX_FEEDBACK_BYTES);
   if (raw === null) {
@@ -512,30 +532,50 @@ async function handleMagazineFeedback(request, env, apiKey, budget = createBudge
   const dismissed = await loadMagazineDismissed(env, apiKey, budget);
 
   if (action === 'undo') {
+    const prevEntry = dismissed[key];
     delete dismissed[key];
     await saveMagazineDismissed(env, apiKey, dismissed, budget);
-    return jsonResponse({ ok: true, key, action: 'undo', dismissedCount: Object.keys(dismissed).length });
+
+    let restored = false;
+    const savedRestore = prevEntry && prevEntry.restore && prevEntry.restore.item ? prevEntry.restore : null;
+    const bodyItem = body && body.item && typeof body.item === 'object' && body.item.key === key && typeof body.item.title === 'string'
+      ? {
+          section: typeof body.section === 'string' ? body.section : 'neu',
+          index: 0,
+          item: body.item,
+        }
+      : null;
+    const restoreSpec = savedRestore || bodyItem;
+    if (restoreSpec) {
+      const existing = await kvGet(env, `magazine:${apiKey}`, 'json', budget);
+      if (existing && Array.isArray(existing.sections)) {
+        const targetSec = existing.sections.find((s) => s.id === restoreSpec.section)
+          || existing.sections[0];
+        if (targetSec && Array.isArray(targetSec.items)) {
+          if (!targetSec.items.some((it) => it && it.key === key)) {
+            const at = Math.max(0, Math.min(Number(restoreSpec.index) || 0, targetSec.items.length));
+            targetSec.items.splice(at, 0, restoreSpec.item);
+            existing.counts = { ...(existing.counts || {}), [targetSec.id]: targetSec.items.length };
+            await kvPut(env, `magazine:${apiKey}`, JSON.stringify(existing), budget);
+          }
+          restored = true;
+        }
+      }
+    }
+    return jsonResponse({ ok: true, key, action: 'undo', restored, dismissedCount: Object.keys(dismissed).length });
   }
 
-  const entry = { ts: Math.floor(Date.now() / 1000), title, type: mediaType };
-  if (genreIds.length > 0) entry.genre_ids = genreIds;
-  dismissed[key] = entry;
-  const trimmedEntries = Object.entries(dismissed)
-    .filter(([, v]) => v && typeof v.ts === 'number')
-    .sort((a, b) => b[1].ts - a[1].ts)
-    .slice(0, MAGAZINE_DISMISSED_MAX);
-  const trimmedDismissed = Object.fromEntries(trimmedEntries);
-  await saveMagazineDismissed(env, apiKey, trimmedDismissed, budget);
-
+  let removedRestore = null;
   const existing = await kvGet(env, `magazine:${apiKey}`, 'json', budget);
   if (existing && Array.isArray(existing.sections)) {
     let changed = false;
     const counts = { ...(existing.counts || {}) };
     for (const sec of existing.sections) {
       if (!Array.isArray(sec.items)) continue;
-      const before = sec.items.length;
-      sec.items = sec.items.filter((it) => it && it.key !== key);
-      if (sec.items.length !== before) {
+      const idx = sec.items.findIndex((it) => it && it.key === key);
+      if (idx !== -1) {
+        if (!removedRestore) removedRestore = { section: sec.id, index: idx, item: sec.items[idx] };
+        sec.items.splice(idx, 1);
         changed = true;
         counts[sec.id] = sec.items.length;
       }
@@ -545,6 +585,17 @@ async function handleMagazineFeedback(request, env, apiKey, budget = createBudge
       await kvPut(env, `magazine:${apiKey}`, JSON.stringify(existing), budget);
     }
   }
+
+  const entry = { ts: Math.floor(Date.now() / 1000), title, type: mediaType };
+  if (genreIds.length > 0) entry.genre_ids = genreIds;
+  if (removedRestore) entry.restore = removedRestore;
+  dismissed[key] = entry;
+  const trimmedEntries = Object.entries(dismissed)
+    .filter(([, v]) => v && typeof v.ts === 'number')
+    .sort((a, b) => b[1].ts - a[1].ts)
+    .slice(0, MAGAZINE_DISMISSED_MAX);
+  const trimmedDismissed = Object.fromEntries(trimmedEntries);
+  await saveMagazineDismissed(env, apiKey, trimmedDismissed, budget);
 
   return jsonResponse({ ok: true, key, action: 'dismiss', dismissedCount: Object.keys(trimmedDismissed).length });
 }
@@ -1121,7 +1172,7 @@ async function runMagazinePipeline(env, { dryRun, source, syncKey, relaxSeen = f
     const upItems = await enrichMagazineItems(
       upScored.filter((c) => !enrichedKeys.has(c.key)),
       MAGAZINE_UPCOMING_COUNT,
-      { requireProviders: false, sectionId: 'demnaechst', rejectOldPrimaryYear: currentYear - 1, memberProviders, maxCalls: remBeforeUp, budget: reqBudget },
+      { requireProviders: true, sectionId: 'demnaechst', rejectOldPrimaryYear: currentYear - 1, memberProviders, maxCalls: remBeforeUp, budget: reqBudget },
       taste,
       tasteSample,
       env,
@@ -2144,8 +2195,14 @@ async function enrichMagazineItems(scored, limit, opts, taste, tasteSample, env,
     }
     if (requireProviders && matchedSvcIds.size === 0) continue;
 
-    // Sortiere Anbieter nach persoenlicher Nutzungs-Reihenfolge des Familienprofils (freie Mediatheken + Lieblingsabos zuerst)
+    // Freie Mediatheken (kind === 'free') haben immer Vorrang vor bezahlten Abos,
+    // auch wenn config:providers:<key> explizite Abo-Praeferenzen setzt.
     const orderedSvcIds = Array.from(matchedSvcIds).sort((a, b) => {
+      const saObj = AVAILABILITY_SERVICES.find((s) => s.id === a);
+      const sbObj = AVAILABILITY_SERVICES.find((s) => s.id === b);
+      const aFree = saObj && saObj.kind === 'free' ? 0 : 1;
+      const bFree = sbObj && sbObj.kind === 'free' ? 0 : 1;
+      if (aFree !== bFree) return aFree - bFree;
       const rankMap = memberProviders && memberProviders.preferredRank;
       const ra = rankMap && rankMap.has(a) ? rankMap.get(a) : 999;
       const rb = rankMap && rankMap.has(b) ? rankMap.get(b) : 999;

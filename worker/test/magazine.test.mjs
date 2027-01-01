@@ -248,6 +248,7 @@ test('Magazin v3 Demnaechst-Schutz: filtert Kino-Wiederauffuehrungen alter Klass
     return {
       id: 602, title: 'Echter Neustart', release_date: nextWeek,
       vote_average: 7.9, vote_count: 35, genres: [{ id: 18, name: 'Drama' }],
+      'watch/providers': { results: { DE: { flatrate: [{ provider_id: 8, provider_name: 'Netflix' }] } } },
       videos: { results: [{ site: 'YouTube', type: 'Trailer', key: 'yt_602', official: true, iso_639_1: 'de' }] },
     };
   });
