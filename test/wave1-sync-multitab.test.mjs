@@ -59,7 +59,7 @@ function createHarness(initialStorage = {}, fetchImpl = null) {
   const keyA = 'a'.repeat(40);
   const ctx = {
     console: { log() {}, warn() {}, error() {} },
-    setTimeout: (fn, ms) => setTimeout(fn, ms),
+    setTimeout: (fn, ms) => { const id = setTimeout(fn, ms); if (id && typeof id.unref === 'function') id.unref(); return id; },
     clearTimeout,
     URL,
     URLSearchParams,

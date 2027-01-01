@@ -71,18 +71,30 @@ function readUrlSyncKey() {
   return null;
 }
 
+function hasStoredLocalItems() {
+  try {
+    const raw = lsGet(STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0;
+  } catch (_) {
+    return false;
+  }
+}
+
 // Read sync key without clobbering an existing stored list when a shared link
 // carries a different key (prevents cross-watchlist merges & silent hijacking).
 function getSyncKey() {
   const urlKey = readUrlSyncKey();
   const storedKey = lsGet('watchlist_sync_key');
   if (urlKey && storedKey && urlKey !== storedKey) return storedKey;
+  if (urlKey && !storedKey && hasStoredLocalItems()) return null;
   return urlKey || storedKey;
 }
 
 const BOOT_URL_SYNC_KEY = readUrlSyncKey();
 const BOOT_STORED_SYNC_KEY = lsGet('watchlist_sync_key');
-let pendingSharedSyncKey = (BOOT_URL_SYNC_KEY && BOOT_STORED_SYNC_KEY && BOOT_URL_SYNC_KEY !== BOOT_STORED_SYNC_KEY)
+let pendingSharedSyncKey = (BOOT_URL_SYNC_KEY && ((BOOT_STORED_SYNC_KEY && BOOT_URL_SYNC_KEY !== BOOT_STORED_SYNC_KEY) || (!BOOT_STORED_SYNC_KEY && hasStoredLocalItems())))
   ? BOOT_URL_SYNC_KEY
   : null;
 
@@ -549,14 +561,17 @@ async function init() {
   const magazineReady = fetchMagazine();
   const liveTvReady = fetchLiveTv();
   fetchFamilyOverlap();
-  // Fremden Listen-Link (?key=/#sync=) und ?add= sofort abfragen, nicht erst nach Netzwerk-Pull
+  // Fremden Listen-Link (?key=/#sync=), ?add= und ?share= sofort verarbeiten, nicht erst nach Netzwerk-Pull
   const autoAdd = getAutoAddParams();
+  const shareParams = (!(autoAdd.tmdbId && autoAdd.mediaType)) ? getShareParams() : null;
   if (pendingSharedSyncKey) {
     promptSharedKeySwitch(pendingSharedSyncKey);
     // Kombinierte URL ?key=B&add=...: #sharedLinkBanner nicht ueberschreiben; ?add= bleibt sauber entfernt.
     if (autoAdd.tmdbId && autoAdd.mediaType) cleanAutoAddParams();
   } else if (autoAdd.tmdbId && autoAdd.mediaType) {
     promptAutoAddConfirm(autoAdd.tmdbId, autoAdd.mediaType);
+  } else if (shareParams) {
+    handleSharedItemParam(shareParams);
   }
   // Sync from server (non-blocking)
   const pulled = await pullFromServer();
@@ -564,12 +579,6 @@ async function init() {
   // WL-28: Neupruefung nur nach erfolgreichem Pull — sonst wuerde der Push der
   // Neupruefung den Server-Stand mit der alten lokalen Liste ueberschreiben.
   if (pulled) await resolveVorgemerkt();
-  if (!(autoAdd.tmdbId && autoAdd.mediaType)) {
-    const shareParams = getShareParams();
-    if (shareParams) {
-      await handleSharedItemParam(shareParams);
-    }
-  }
   // Wochen-Magazin (WL-5; WL-23: Pille statt Teaser im Fluss)
   await magazineReady;
   renderMagazinePill();
@@ -625,7 +634,7 @@ function closeSyncModal() {
 }
 
 function restorePreviousSyncList(snapshot) {
-  if (!snapshot || !snapshot.key) return;
+  if (!snapshot || (!snapshot.key && !snapshot.unlinked)) return;
   syncSwitchEpoch++;
   syncRunId++;
   syncRunning = false;
@@ -636,8 +645,10 @@ function restorePreviousSyncList(snapshot) {
   clearTimeout(syncSpinTimer);
   if (syncStatus === 'syncing') setSyncStatus('idle');
   resolveSyncWaiters(false);
-  SYNC_KEY = snapshot.key;
-  SYNC_ENABLED = true;
+  SYNC_KEY = snapshot.key || null;
+  SYNC_ENABLED = Boolean(SYNC_KEY);
+  lastSyncRev = snapshot.lastSyncRev || null;
+  lastOverlapFetchAt = 0;
   items = Array.isArray(snapshot.items) ? snapshot.items.map((it) => ({ ...it })) : [];
   deletedItems = Array.isArray(snapshot.deletedItems) ? snapshot.deletedItems.map((it) => ({ ...it })) : [];
   magazine = snapshot.magazine || null;
@@ -658,11 +669,14 @@ function restorePreviousSyncList(snapshot) {
   lsSet(DELETED_KEY, JSON.stringify(deletedItems));
   if (snapshot.unsent != null) lsSet(UNSENT_KEY, snapshot.unsent);
   else lsRemove(UNSENT_KEY);
-  lsSet('watchlist_sync_key', SYNC_KEY);
+  if (SYNC_KEY) lsSet('watchlist_sync_key', SYNC_KEY);
+  else lsRemove('watchlist_sync_key');
 
   const params = new URLSearchParams(window.location.search);
-  params.set('key', SYNC_KEY);
-  window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
+  if (SYNC_KEY) params.set('key', SYNC_KEY);
+  else params.delete('key');
+  const nextQuery = params.toString();
+  window.history.replaceState({}, '', `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}`);
 
   syncProblem = snapshot.syncProblem || null;
   firstSyncPending = false;
@@ -672,7 +686,7 @@ function restorePreviousSyncList(snapshot) {
   renderFilterBar();
   renderWatchlist();
   renderMagazinePill();
-  if (snapshot.unsent === '1' && syncProblem !== 'auth' && syncProblem !== 'too_large') {
+  if (SYNC_ENABLED && snapshot.unsent === '1' && syncProblem !== 'auth' && syncProblem !== 'too_large') {
     retryIndex = 0;
     scheduleRetry();
   }
@@ -686,13 +700,15 @@ async function applySyncKey(rawInput, opts = {}) {
     return;
   }
   $syncKeyError.classList.add('hidden');
-  // WL-33: Wechsel auf einen anderen Schluessel — die lokale Liste gehoert
-  // zum alten Schluessel und liegt dort; sie darf nicht in die neue Liste
-  // hineingemischt werden (wie bisher: Server-Stand des neuen Schluessels).
-  const switching = Boolean(SYNC_KEY && SYNC_KEY !== parsed);
+  // WL-33: Wechsel auf einen anderen Schluessel (auch von unverbundener lokaler Liste!) —
+  // die bisherige lokale Liste darf nicht in die neue Liste hineingemischt werden.
+  const hadUnlinkedLocal = !SYNC_KEY && (items.length > 0 || deletedItems.length > 0 || hasStoredLocalItems());
+  const switching = Boolean((SYNC_KEY && SYNC_KEY !== parsed) || hadUnlinkedLocal);
   const prevSnapshot = switching
     ? {
-        key: SYNC_KEY,
+        key: SYNC_KEY || null,
+        unlinked: !SYNC_KEY,
+        lastSyncRev,
         items: items.map((it) => ({ ...it })),
         deletedItems: deletedItems.map((it) => ({ ...it })),
         magazine,
@@ -712,6 +728,8 @@ async function applySyncKey(rawInput, opts = {}) {
     syncRunning = false;
     syncAgain = false;
     syncRetryBusy = false;
+    lastSyncRev = null;
+    lastOverlapFetchAt = 0;
     clearTimeout(retryTimer);
     retryTimer = null;
     clearTimeout(syncSpinTimer);
@@ -726,7 +744,7 @@ async function applySyncKey(rawInput, opts = {}) {
     if (tonightMood === 'shared') tonightMood = 'all';
     if (activeListOccasion === 'shared') activeListOccasion = 'all';
     lsRemove(UNSENT_KEY);
-    saveItemsLocal();
+    saveItemsLocal({ publish: false });
   }
   SYNC_KEY = parsed;
   SYNC_ENABLED = true;
@@ -1074,7 +1092,7 @@ function promptAutoAddConfirm(tmdbId, mediaType) {
 
   const msg = document.createElement('p');
   msg.className = 'shared-link-text';
-  msg.textContent = `${mediaType === 'tv' ? 'Serie' : 'Film'} aus diesem Link (TMDB ${tmdbId}) zur Watchlist hinzufügen?`;
+  msg.textContent = `${mediaType === 'tv' ? 'Diese geteilte Serie' : 'Diesen geteilten Film'} zur Watchlist hinzufügen?`;
 
   const actions = document.createElement('div');
   actions.className = 'shared-link-actions';
@@ -1248,9 +1266,10 @@ async function handleSharedItemParam(shareParams) {
     runtime: (detail && detail.runtime) || (detail && Array.isArray(detail.episode_run_time) ? detail.episode_run_time[0] : null) || (cachedMag && cachedMag.runtime) || null,
     genres: (detail && Array.isArray(detail.genres)) ? detail.genres.map((g) => g.name).filter(Boolean) : ((cachedMag && cachedMag.genres) || []),
     providers_app: Array.isArray(resolvedProviders.flat) ? resolvedProviders.flat : [],
+    _resolvedProviders: (resolvedProviders && resolvedProviders.checkedAt) ? resolvedProviders : null,
     trailer_key: autoYt || null,
     tagline: (detail && detail.tagline) || (cachedMag && cachedMag.tagline) || '',
-    reason: sendMode ? 'Vom Philips TV zum Weiterleiten geöffnet' : ((cachedMag && cachedMag.reason) || 'Über Link geteilte Watchlist-Empfehlung'),
+    reason: sendMode ? 'Vom Philips TV zum Weiterleiten geöffnet' : (!SYNC_ENABLED ? 'Geteilte Empfehlung — verbinde eine Liste zum Synchronisieren' : ((cachedMag && cachedMag.reason) || 'Über Link geteilte Watchlist-Empfehlung')),
     _fromShareSend: !!sendMode,
     _section: 'shared',
   };
@@ -1320,6 +1339,8 @@ function syncFromOtherTabKey(nextKeyArg, env) {
   resolveSyncWaiters(false);
   SYNC_KEY = nextKey;
   SYNC_ENABLED = true;
+  lastSyncRev = null;
+  lastOverlapFetchAt = 0;
   items = [];
   deletedItems = [];
   magazine = null;
@@ -1351,13 +1372,13 @@ function syncFromOtherTabKey(nextKeyArg, env) {
   fetchFamilyOverlap();
 }
 
-function saveItemsLocal() {
+function saveItemsLocal(opts = {}) {
   // Multi-Tab-Schutz: Wenn ein anderer Tab den Sync-Schluessel gewechselt hat,
   // duerfen veraltete Tabs dessen localStorage nicht ueberschreiben.
   if (!isStorageKeyOwner()) return false;
   lsSet(STORAGE_KEY, JSON.stringify(items));
   lsSet(DELETED_KEY, JSON.stringify(deletedItems));
-  publishTabSyncEnvelope();
+  if (opts.publish !== false) publishTabSyncEnvelope();
   return true;
 }
 
@@ -1493,6 +1514,9 @@ function isNonRetryableSyncStatus(status) {
   return status === 401 || status === 403 || status === 413;
 }
 
+let lastSyncRev = null;
+let lastOverlapFetchAt = 0;
+
 // true = Server-Stand gelesen und zusammengefuehrt; false = Fehler.
 async function syncWithServer() {
   if (!SYNC_ENABLED) return false;
@@ -1528,27 +1552,46 @@ async function syncWithServer() {
     if (!res.ok) { const e = new Error(`HTTP ${res.status}`); e.status = res.status; throw e; }
     const data = await res.json();
     if (isStale()) return false;
+    if (data && typeof data.rev === 'string') lastSyncRev = data.rev;
     const remote = Array.isArray(data.items) ? data.items : [];
 
     const before = JSON.stringify(allLocalItems());
     applyMerged(SyncMerge.mergeItems(allLocalItems(), remote));
     pulled = true;
-    if (JSON.stringify(allLocalItems()) !== before) {
+    const mergedChanged = JSON.stringify(allLocalItems()) !== before;
+    if (mergedChanged) {
       renderFilterBar();
       renderShortlist();
       renderWatchlist();
     }
     lsSet('watchlist_last_sync', Date.now().toString());
 
+    let pushedChanges = false;
     if (hasUnsent() || !SyncMerge.sameState(allLocalItems(), remote)) {
       const seq = localChangeSeq;
+      const putBody = { items: allLocalItems() };
+      if (lastSyncRev) putBody.baseRev = lastSyncRev;
       const put = await fetchT(SYNC_URL, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', 'X-API-Key': reqKey },
-        body: JSON.stringify({ items: allLocalItems() }),
+        body: JSON.stringify(putBody),
       });
       if (isStale()) return false;
       if (!put.ok) { const e = new Error(`HTTP ${put.status}`); e.status = put.status; throw e; }
+      pushedChanges = true;
+      const putData = (put && typeof put.json === 'function') ? await put.json().catch(() => null) : null;
+      if (!isStale() && putData && typeof putData === 'object') {
+        if (typeof putData.rev === 'string') lastSyncRev = putData.rev;
+        if (Array.isArray(putData.items)) {
+          const reconciled = SyncMerge.mergeItems(allLocalItems(), putData.items);
+          if (!SyncMerge.sameState(allLocalItems(), reconciled)) {
+            applyMerged(reconciled);
+            renderFilterBar();
+            renderShortlist();
+            renderWatchlist();
+          }
+        }
+      }
       // Aenderungen waehrend des Sendens bleiben ungesendet -> Folgelauf.
       if (seq === localChangeSeq) lsRemove(UNSENT_KEY);
       else syncAgain = true;
@@ -1559,6 +1602,7 @@ async function syncWithServer() {
     renderSyncBanner();
     if (syncSpinShown || recovered) setSyncStatus('synced');
     else if (syncStatus === 'syncing') setSyncStatus('idle');
+    if (pushedChanges || mergedChanged) maybeRefreshFamilyOverlap({ minIntervalMs: pushedChanges ? 0 : 15000 });
   } catch (err) {
     if (isStale()) return false;
     console.error('Sync error:', err);
@@ -1615,13 +1659,19 @@ function getShortlistItems() {
     .sort((a, b) => a.shortlist - b.shortlist);
 }
 
+function touchItemField(item, field, now = Date.now()) {
+  if (!item) return;
+  item.updatedAt = now;
+  item.fieldUpdatedAt = { ...(item.fieldUpdatedAt && typeof item.fieldUpdatedAt === 'object' ? item.fieldUpdatedAt : {}), [field]: now };
+}
+
 function addToShortlist(itemId) {
   const current = getShortlistItems();
   if (current.length >= SHORTLIST_MAX) return false;
   const item = items.find(i => i.id === itemId);
   if (!item || item.watched || item.shortlist != null) return false;
   item.shortlist = current.length;
-  item.updatedAt = Date.now();
+  touchItemField(item, 'shortlist');
   saveItems();
   renderShortlist();
   return true;
@@ -1631,7 +1681,7 @@ function removeFromShortlist(itemId) {
   const item = items.find(i => i.id === itemId);
   if (!item || item.shortlist == null) return;
   item.shortlist = null;
-  item.updatedAt = Date.now();
+  touchItemField(item, 'shortlist');
   // Re-index remaining positions
   reindexShortlist();
   saveItems();
@@ -1674,7 +1724,7 @@ function undoWatched(id, before) {
   const item = items.find(i => String(i.id) === String(id));
   if (!item) return;
   item.watched = before.watched;
-  item.updatedAt = Date.now();
+  touchItemField(item, 'watched');
   restoreShortlistSlot(item, before.shortlist);
   saveItems();
   renderShortlist();
@@ -1686,7 +1736,7 @@ function undoWatched(id, before) {
 function reindexShortlist(list = getShortlistItems()) {
   const now = Date.now();
   list.forEach((it, idx) => {
-    if (it.shortlist !== idx) { it.shortlist = idx; it.updatedAt = now; }
+    if (it.shortlist !== idx) { it.shortlist = idx; touchItemField(it, 'shortlist', now); }
   });
 }
 
@@ -2587,25 +2637,37 @@ function formatSharedLabel(overlap) {
 }
 
 function syncSharedOccasionButton() {
-  if (!$occSharedBtn) return;
   let sharedCount = 0;
   for (let i = 0; i < items.length; i++) {
     if (!items[i].watched && getOverlapForItem(items[i])) sharedCount++;
   }
+  if (sharedCount === 0) {
+    if (activeListOccasion === 'shared') activeListOccasion = 'all';
+    if (typeof tonightFilters !== 'undefined' && tonightFilters.has('shared')) tonightFilters.delete('shared');
+    if (tonightMood === 'shared') tonightMood = (typeof tonightFilters !== 'undefined' && tonightFilters.size === 1) ? [...tonightFilters][0] : 'all';
+  }
+  if (!$occSharedBtn) return;
   $occSharedBtn.classList.toggle('hidden', sharedCount === 0);
   const lbl = $occSharedBtn.querySelector ? $occSharedBtn.querySelector('.occ-lbl') : null;
   if (lbl) lbl.textContent = sharedCount > 0 ? `Gemeinsam (${sharedCount})` : 'Gemeinsam';
 }
 
+function maybeRefreshFamilyOverlap({ force = false, minIntervalMs = 60000 } = {}) {
+  if (!SYNC_ENABLED) return null;
+  if (!force && lastOverlapFetchAt > 0 && Date.now() - lastOverlapFetchAt < minIntervalMs) return null;
+  return fetchFamilyOverlap();
+}
+
 async function fetchFamilyOverlap() {
   if (!SYNC_ENABLED) return null;
+  lastOverlapFetchAt = Date.now();
   const reqKey = SYNC_KEY;
   const reqEpoch = syncSwitchEpoch;
   try {
     const res = await fetchT(FAMILY_OVERLAP_URL, { headers: { 'X-API-Key': reqKey }, cache: 'no-store' });
     if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY || !res.ok) return null;
     const data = await res.json();
-    if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY || !data) return null;
+    if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY || !data || !isStorageKeyOwner()) return null;
     lsSet(FAMILY_OVERLAP_KEY, JSON.stringify(data));
     indexFamilyOverlap(data);
     publishTabSyncEnvelope();
@@ -3148,9 +3210,10 @@ function toggleItemWatched(item) {
   if (!item) return;
   const before = { watched: item.watched, shortlist: item.shortlist };
   item.watched = !item.watched;
-  item.updatedAt = Date.now();
+  touchItemField(item, 'watched');
   if (item.watched && item.shortlist != null) {
     item.shortlist = null;
+    touchItemField(item, 'shortlist');
     reindexShortlist();
   }
   saveItems();
@@ -4010,7 +4073,7 @@ function pinService(item, id) {
   const prevServiceId = item.serviceId != null ? item.serviceId : null;
   item.pinnedServiceId = id;
   item.serviceId = id;
-  item.updatedAt = Date.now();
+  touchItemField(item, 'pinnedServiceId');
   saveItems();
   refreshDetailPin(item);
   renderFilterBar();
@@ -4036,7 +4099,7 @@ function unpinService(item) {
   const prevPinned = item.pinnedServiceId || null;
   const prevServiceId = item.serviceId != null ? item.serviceId : null;
   delete item.pinnedServiceId;
-  item.updatedAt = Date.now();
+  touchItemField(item, 'pinnedServiceId');
   applyProviders(item, item.providers || { ...EMPTY_PROVIDERS });
   saveItems();
   refreshDetailPin(item);
@@ -6400,13 +6463,22 @@ function sendMagazineFeedback(key, action, title, meta) {
   const payload = { key, action, title: title || '' };
   if (meta && (meta.type === 'movie' || meta.type === 'tv')) payload.type = meta.type;
   if (meta && Array.isArray(meta.genre_ids) && meta.genre_ids.length > 0) payload.genre_ids = meta.genre_ids;
+  if (meta && meta.item && typeof meta.item === 'object') payload.item = meta.item;
+  if (meta && meta.section) payload.section = meta.section;
   const run = () => {
     if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY) return Promise.resolve(false);
     return fetchT(MAGAZINE_FEEDBACK_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-API-Key': reqKey },
       body: JSON.stringify(payload),
-    }).then((res) => Boolean(res && res.ok)).catch((err) => {
+    }).then(async (res) => {
+      if (!res || !res.ok) return false;
+      if (action === 'undo' && typeof res.json === 'function') {
+        const body = await res.json().catch(() => null);
+        if (body && body.restored === false) return false;
+      }
+      return true;
+    }).catch((err) => {
       console.warn('Magazine feedback failed:', err);
       return false;
     });
@@ -6486,7 +6558,11 @@ function dismissMagazineItemByKey(key) {
     undone = true;
     if (origEpoch !== syncSwitchEpoch || magazine !== origMagazine) return;
     restoreMagazineItemSnapshot(removedSectionId, removedIndex, removedItem, origEpoch, origMagazine, anchorNextKey);
-    sendMagazineFeedback(key, 'undo', removedItem.title).then((ok) => {
+    sendMagazineFeedback(key, 'undo', removedItem.title, {
+      type: removedItem.type,
+      section: removedSectionId,
+      item: removedItem,
+    }).then((ok) => {
       if (!ok && origEpoch === syncSwitchEpoch && magazine === origMagazine) {
         showAutoAddToast('Rückgängig konnte nicht gespeichert werden.', 'error');
       }
@@ -6577,12 +6653,14 @@ function applyProviders(item, providers) {
   const strip = (p) => JSON.stringify({ ...(p || {}), checkedAt: 0 });
   const changedProviders = strip(item.providers) !== strip(providers);
   item.providers = providers;
+  // Passiver Hintergrund-Check darf updatedAt nicht anheben — sonst wuerde ein
+  // Provider-Refresh beim Sync parallele User-Edits oder Loeschungen ueberschreiben.
+  item.providerCheckedAt = (providers && Number(providers.checkedAt)) || Date.now();
   if (next === before) {
-    if (changedProviders) { item.updatedAt = Date.now(); return 'updated'; }
+    if (changedProviders) return 'updated';
     return null;
   }
   item.serviceId = next;
-  item.updatedAt = Date.now();
   if (before == null) return 'promoted';
   return next == null ? 'demoted' : 'changed';
 }
@@ -6728,10 +6806,11 @@ async function resolveVorgemerkt() {
 async function addFromMagazine(it, opts = {}) {
   if (items.some(x => x.tmdbId === it.tmdb_id && x.type === it.type)) return true;
 
-  // WL-28: bester Anbieter per Pruefung (Profil + Rang); faellt sie aus, die
-  // Magazin-Liste nach Rang (freie Mediathek zuerst), ohne checkedAt — der
-  // naechste App-Start prueft dann nach.
-  const checked = await fetchProviders(it.tmdb_id, it.type, it.title);
+  // WL-28: bester Anbieter per Pruefung (Profil + Rang); bereits bei ?share=
+  // geladene Verfuegbarkeit wiederverwenden (kein Doppel-Abruf).
+  const checked = (it._resolvedProviders && it._resolvedProviders.checkedAt)
+    ? it._resolvedProviders
+    : await fetchProviders(it.tmdb_id, it.type, it.title);
   const rankedApp = (Array.isArray(it.providers_app) ? it.providers_app : [])
     .filter(id => SERVICES.some(s => s.id === id))
     .sort((a, b) => { const _sa = SERVICES.find(s => s.id === a); const _sb = SERVICES.find(s => s.id === b); return ((_sb && _sb.free) ? 1 : 0) - ((_sa && _sa.free) ? 1 : 0); });
@@ -7040,6 +7119,7 @@ function setupOfflineAndInstallUi() {
     if (SYNC_ENABLED) {
       retryIndex = 0;
       await pushToServer();
+      maybeRefreshFamilyOverlap({ force: true });
       if (magazineLoadError || !magazine) fetchMagazine();
       if (liveTvLoadError || !liveTvData) fetchLiveTv();
     }
@@ -7054,6 +7134,7 @@ function setupOfflineAndInstallUi() {
       retryIndex = 0;
       pullFromServer();
     }
+    maybeRefreshFamilyOverlap({ minIntervalMs: 60000 });
   });
   function bindCrossTabStorageSync() {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
