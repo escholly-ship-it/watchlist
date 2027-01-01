@@ -1,4 +1,4 @@
-/* WATCHLIST Sync-Zusammenfuehrung (WL-33, v38) — reine Funktionen ohne DOM */
+/* WATCHLIST Sync-Zusammenfuehrung (WL-33, v39) — reine Funktionen ohne DOM */
 (function (root) {
   const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
   const SHORTLIST_MAX = 5;

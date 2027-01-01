@@ -6549,6 +6549,118 @@ html[data-theme="light"] .detail-shared-note {
   color: var(--cta-warm);
   font-weight: 700;
 }
+/* W28 (Mobbin Drop #429): Kompaktes Filter-Zähler-Badge + Alle zurücksetzen */
+.active-filter-count {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-1);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+}
+.active-filter-reset {
+  min-height: 48px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  color: var(--cta-warm);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.14s ease;
+}
+.active-filter-reset:hover {
+  background: var(--surface-4);
+}
+.active-filter-reset:focus-visible {
+  outline: 2px solid var(--cta-warm);
+  outline-offset: 2px;
+}
+html[data-theme="light"] .active-filter-count {
+  background: #e5e7eb;
+  color: #374151;
+}
+html[data-theme="light"] .active-filter-reset {
+  background: #fef3c7;
+  color: #78350f;
+}
+html[data-theme="light"] .active-filter-reset:hover {
+  background: #fde68a;
+}
+/* W29 (Mobbin Drop #429): Ruhiger Merk-/Shortlist-Randanker im Detail-Kopf */
+.detail-top-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: var(--space-2);
+}
+.detail-top-bar .detail-head {
+  margin-bottom: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.detail-bookmark-anchor {
+  flex: 0 0 auto;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.detail-bookmark-anchor:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+.detail-bookmark-anchor:focus-visible {
+  outline: 2px solid var(--cta-warm);
+  outline-offset: 2px;
+}
+.detail-bookmark-anchor.is-saved {
+  background: #5c3b09;
+  color: #fef3c7;
+}
+.detail-bookmark-anchor:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+html[data-theme="light"] .detail-bookmark-anchor {
+  background: #e5e7eb;
+  color: #111827;
+}
+html[data-theme="light"] .detail-bookmark-anchor.is-saved {
+  background: #fde68a;
+  color: #78350f;
+}
+@media (min-width: 640px) {
+  #detailModal .detail-top-bar {
+    padding-right: 56px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .active-filter-reset,
+  .detail-bookmark-anchor {
+    transition: none;
+  }
+}
 
 /* 1-Tap Schnell-Merken (+) in der Suche */
 .search-result {
