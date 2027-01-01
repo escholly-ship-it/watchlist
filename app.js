@@ -666,6 +666,7 @@ function restorePreviousSyncList(snapshot) {
 
   syncProblem = snapshot.syncProblem || null;
   firstSyncPending = false;
+  publishTabSyncEnvelope();
   renderSyncBanner();
   updateSyncKeyUi();
   renderFilterBar();
@@ -730,6 +731,7 @@ async function applySyncKey(rawInput, opts = {}) {
   SYNC_KEY = parsed;
   SYNC_ENABLED = true;
   lsSet('watchlist_sync_key', SYNC_KEY);
+  if (switching) publishTabSyncEnvelope();
 
   const params = new URLSearchParams(window.location.search);
   params.set('key', SYNC_KEY);
@@ -1274,13 +1276,36 @@ function loadItemsLocal() {
   }
 }
 
+const TAB_SYNC_KEY = 'watchlist_tab_sync_v1';
+
 function isStorageKeyOwner() {
   if (!SYNC_ENABLED) return true;
   const storedKey = lsGet('watchlist_sync_key');
   return !storedKey || storedKey === SYNC_KEY;
 }
 
-function syncFromOtherTabKey(nextKeyArg) {
+function publishTabSyncEnvelope() {
+  if (!isStorageKeyOwner()) return false;
+  try {
+    lsSet(TAB_SYNC_KEY, JSON.stringify({
+      key: SYNC_KEY || '',
+      items,
+      deleted: deletedItems,
+      familyOverlap: {
+        memberCount: familyMemberCount,
+        overlaps: familyOverlaps,
+        sharedPicks: familySharedPicks,
+      },
+      unsent: lsGet(UNSENT_KEY),
+      ts: Date.now(),
+    }));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function syncFromOtherTabKey(nextKeyArg, env) {
   const nextKey = nextKeyArg || lsGet('watchlist_sync_key');
   if (!nextKey || nextKey.length < 32 || nextKey === SYNC_KEY) return;
   syncSwitchEpoch++;
@@ -1302,13 +1327,13 @@ function syncFromOtherTabKey(nextKeyArg) {
   indexFamilyOverlap(null);
   if (tonightMood === 'shared') tonightMood = 'all';
   if (activeListOccasion === 'shared') activeListOccasion = 'all';
-  try {
-    const storedLive = JSON.parse(lsGet(STORAGE_KEY) || '[]');
-    const storedDel = JSON.parse(lsGet(DELETED_KEY) || '[]');
-    if (Array.isArray(storedLive)) items = storedLive;
-    if (Array.isArray(storedDel)) deletedItems = storedDel;
-  } catch (_) {}
-  loadFamilyOverlapLocal();
+  // Datenschutz: Nur Daten aus demselben atomaren Umschlag uebernehmen —
+  // niemals lose Legacy-Keys aus localStorage, die noch zur alten Liste gehoeren koennten.
+  if (env && env.key === nextKey) {
+    if (Array.isArray(env.items)) items = env.items.map((it) => ({ ...it }));
+    if (Array.isArray(env.deleted)) deletedItems = env.deleted.map((it) => ({ ...it }));
+    if (env.familyOverlap) indexFamilyOverlap(env.familyOverlap);
+  }
   if (typeof window !== 'undefined' && window.history && window.location) {
     const params = new URLSearchParams(window.location.search);
     params.set('key', SYNC_KEY);
@@ -1332,6 +1357,7 @@ function saveItemsLocal() {
   if (!isStorageKeyOwner()) return false;
   lsSet(STORAGE_KEY, JSON.stringify(items));
   lsSet(DELETED_KEY, JSON.stringify(deletedItems));
+  publishTabSyncEnvelope();
   return true;
 }
 
@@ -1441,7 +1467,7 @@ function allLocalItems() {
 
 // Uebernimmt das Ergebnis, behaelt aber die vorhandenen Objekte: offene
 // Ansichten (Detail-Modal) halten Referenzen auf sie.
-function applyMerged(merged) {
+function applyMerged(merged, opts = {}) {
   const byId = new Map(allLocalItems().map(it => [String(it.id), it]));
   const reused = merged.map(m => {
     const o = byId.get(String(m.id));
@@ -1452,7 +1478,7 @@ function applyMerged(merged) {
   const { live, deleted } = SyncMerge.splitItems(reused);
   items = live;
   deletedItems = deleted;
-  saveItemsLocal();
+  if (opts.persist !== false) saveItemsLocal();
 }
 
 function scheduleRetry() {
@@ -1547,18 +1573,16 @@ async function syncWithServer() {
   } finally {
     clearTimeout(syncSpinTimer);
     const wasThisRun = myRun === syncRunId;
-    if (wasThisRun) {
-      syncRunning = false;
+    if (wasThisRun) syncRunning = false;
+    const willRunAgain = !isStale() && syncAgain;
+    if (!isStale()) endFirstSync();
+    if (willRunAgain) {
+      syncAgain = false;
+      syncWithServer();
+    } else if (wasThisRun) {
       syncRetryBusy = false;
       resolveSyncWaiters(pulled);
-    }
-    if (!isStale()) {
-      renderSyncBanner();
-      endFirstSync();
-      if (syncAgain) {
-        syncAgain = false;
-        syncWithServer();
-      }
+      if (!isStale()) renderSyncBanner();
     }
   }
   return pulled;
@@ -2580,6 +2604,7 @@ async function fetchFamilyOverlap() {
     if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY || !data) return null;
     lsSet(FAMILY_OVERLAP_KEY, JSON.stringify(data));
     indexFamilyOverlap(data);
+    publishTabSyncEnvelope();
     renderTonightFocus();
     if (activeMainView === 'list') renderWatchlist();
     return data;
@@ -6860,37 +6885,47 @@ function setupOfflineAndInstallUi() {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
     window.addEventListener('storage', (e) => {
       if (!e || !e.key) return;
-      if (e.key === 'watchlist_sync_key') {
-        if (e.newValue && e.newValue !== SYNC_KEY && e.newValue.length >= 32) {
-          syncFromOtherTabKey(e.newValue);
+      // Atomarer Umschlag: Schluessel-Zugehoerigkeit und Daten stammen immer
+      // aus demselben storage-Eintrag — lose STORAGE_KEY/DELETED_KEY/
+      // FAMILY_OVERLAP_KEY-Events werden bewusst ignoriert (kein Race-Merge!).
+      if (e.key === TAB_SYNC_KEY) {
+        if (!e.newValue) return;
+        let env = null;
+        try { env = JSON.parse(e.newValue); } catch (_) { return; }
+        if (!env || typeof env !== 'object') return;
+        const envKey = typeof env.key === 'string' ? env.key : '';
+        if (envKey && envKey.length >= 32 && envKey !== SYNC_KEY) {
+          syncFromOtherTabKey(envKey, env);
+          return;
         }
-        return;
-      }
-      if (!isStorageKeyOwner()) {
-        syncFromOtherTabKey();
-        return;
-      }
-      if (e.key === STORAGE_KEY || e.key === DELETED_KEY) {
-        if (!hasMerge()) return;
-        try {
-          const otherLive = JSON.parse(lsGet(STORAGE_KEY) || '[]');
-          const otherDel = JSON.parse(lsGet(DELETED_KEY) || '[]');
-          if (!Array.isArray(otherLive) || !Array.isArray(otherDel)) return;
+        if (envKey !== (SYNC_KEY || '')) return;
+        let changed = false;
+        if (hasMerge() && Array.isArray(env.items) && Array.isArray(env.deleted)) {
           const currentAll = allLocalItems();
-          const merged = SyncMerge.mergeItems(currentAll, otherLive.concat(otherDel));
-          if (SyncMerge.sameState(currentAll, merged)) return;
-          applyMerged(merged);
+          const otherAll = env.items.concat(env.deleted);
+          const merged = SyncMerge.mergeItems(currentAll, otherAll);
+          if (!SyncMerge.sameState(currentAll, merged)) {
+            applyMerged(merged, { persist: !SyncMerge.sameState(otherAll, merged) });
+            changed = true;
+          }
+        }
+        if (env.familyOverlap) {
+          indexFamilyOverlap(env.familyOverlap);
+          renderTonightFocus();
+          if (activeMainView === 'list' && !changed) renderWatchlist();
+        }
+        if (changed) {
           renderFilterBar();
           renderShortlist();
           renderWatchlist();
           if (typeof updateViewCounts === 'function') updateViewCounts();
-        } catch (_) {}
+        }
         return;
       }
-      if (e.key === FAMILY_OVERLAP_KEY) {
-        loadFamilyOverlapLocal();
-        renderTonightFocus();
-        if (activeMainView === 'list') renderWatchlist();
+      if (e.key === 'watchlist_sync_key') {
+        if (e.newValue && e.newValue !== SYNC_KEY && e.newValue.length >= 32) {
+          syncFromOtherTabKey(e.newValue, null);
+        }
       }
     });
   }

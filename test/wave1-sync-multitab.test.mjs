@@ -160,7 +160,12 @@ test('w1: Multi-Tab-Schutz blockiert saveItemsLocal und wechselt sauber bei frem
   assert.equal(storedItems[0].id, 'b1');
 
   ctx.setupOfflineAndInstallUi();
-  ctx.window.dispatchStorage('watchlist_sync_key', keyB);
+  ctx.window.dispatchStorage('watchlist_tab_sync_v1', JSON.stringify({
+    key: keyB,
+    items: [{ id: 'b1', title: 'Liste B' }],
+    deleted: [],
+    familyOverlap: { memberCount: 2, overlaps: [], sharedPicks: [] },
+  }));
   assert.equal(vm.runInContext('SYNC_KEY', ctx), keyB);
   assert.equal(vm.runInContext('items[0].id', ctx), 'b1');
 });
@@ -320,17 +325,17 @@ test('w1: HTTP 403 setzt auth ohne Auto-Retry; saveItems in veraltetem Tab setzt
   assert.equal(storage.has('watchlist_unsent'), false, 'Veralteter Tab darf watchlist_unsent nicht setzen');
 });
 
-test('w1: Cross-Tab STORAGE_KEY-Event uebernimmt fremde Aenderung, aber schreibt bei gleichem Stand nicht zurueck', () => {
+test('w1: Cross-Tab TAB_SYNC_KEY-Event uebernimmt fremde Aenderung ohne Rueckschreib-Schleife', () => {
   let setCalls = 0;
   const keyA = 'a'.repeat(40);
   const { ctx, storage } = createHarness({
     watchlist_sync_key: keyA,
-    watchlist_items: JSON.stringify([{ id: '1', title: 'Neu', updatedAt: 20 }]),
+    watchlist_items: JSON.stringify([{ id: '1', title: 'Alt', updatedAt: 10 }]),
     watchlist_deleted: '[]',
   });
   const origSet = ctx.localStorage.setItem;
   ctx.localStorage.setItem = (k, v) => {
-    if (k === 'watchlist_items' || k === 'watchlist_deleted') setCalls++;
+    if (k === 'watchlist_items' || k === 'watchlist_deleted' || k === 'watchlist_tab_sync_v1') setCalls++;
     origSet(k, v);
   };
   vm.runInContext(`
@@ -340,10 +345,99 @@ test('w1: Cross-Tab STORAGE_KEY-Event uebernimmt fremde Aenderung, aber schreibt
     deletedItems = [];
   `, ctx);
   ctx.setupOfflineAndInstallUi();
-  ctx.window.dispatchStorage('watchlist_items', storage.get('watchlist_items'));
+  const env = JSON.stringify({
+    key: keyA,
+    items: [{ id: '1', title: 'Neu', updatedAt: 20 }],
+    deleted: [],
+  });
+  ctx.window.dispatchStorage('watchlist_tab_sync_v1', env);
   assert.equal(vm.runInContext('items[0].title', ctx), 'Neu');
-  const afterFirst = setCalls;
-  // Identischer Stand darf keine erneute Rueckschreibung ausloesen (Endlosschleifen-Schutz)
-  ctx.window.dispatchStorage('watchlist_items', storage.get('watchlist_items'));
-  assert.equal(setCalls, afterFirst);
+  assert.equal(setCalls, 0, 'Reine Uebernahme identisch zu otherAll darf nichts zurueckschreiben');
+  ctx.window.dispatchStorage('watchlist_tab_sync_v1', env);
+  assert.equal(setCalls, 0);
+});
+
+test('w1: Race-Schutz — Zwischen-Events auf STORAGE_KEY/DELETED_KEY/FAMILY_OVERLAP_KEY werden ignoriert', () => {
+  const keyA = 'a'.repeat(40);
+  const keyB = 'b'.repeat(40);
+  let writeCalls = 0;
+  const { ctx, storage } = createHarness({
+    watchlist_sync_key: keyB,
+    watchlist_items: JSON.stringify([{ id: 'b1', title: 'Titel B', updatedAt: 10 }]),
+    watchlist_deleted: '[]',
+  });
+  const origSet = ctx.localStorage.setItem;
+  ctx.localStorage.setItem = (k, v) => {
+    if (k === 'watchlist_items' || k === 'watchlist_deleted' || k === 'watchlist_tab_sync_v1') writeCalls++;
+    origSet(k, v);
+  };
+  vm.runInContext(`
+    SYNC_KEY = '${keyB}';
+    SYNC_ENABLED = true;
+    items = [{ id: 'b1', title: 'Titel B', updatedAt: 10 }];
+    deletedItems = [];
+    indexFamilyOverlap({ memberCount: 1, overlaps: [], sharedPicks: [] });
+  `, ctx);
+  ctx.setupOfflineAndInstallUi();
+
+  // Tab 1 schreibt waehrend Undo lose Keys fuer Liste A, bevor watchlist_sync_key umgeschaltet wurde
+  ctx.window.dispatchStorage('watchlist_items', JSON.stringify([{ id: 'a1', title: 'Geheim A', updatedAt: 99 }]));
+  ctx.window.dispatchStorage('watchlist_deleted', JSON.stringify([{ id: 'a2', title: 'Del A', deleted: true, updatedAt: 99 }]));
+  ctx.window.dispatchStorage('watchlist_family_overlap_v1', JSON.stringify({ memberCount: 4, overlaps: [{ key: 'movie:1', others: ['X'] }] }));
+  assert.equal(vm.runInContext('SYNC_KEY', ctx), keyB);
+  assert.equal(vm.runInContext('items.length', ctx), 1);
+  assert.equal(vm.runInContext('items[0].id', ctx), 'b1');
+  assert.equal(vm.runInContext('deletedItems.length', ctx), 0);
+  assert.equal(vm.runInContext('familyMemberCount', ctx), 1);
+  assert.equal(writeCalls, 0);
+
+  // Erst das atomare TAB_SYNC_KEY-Event (nach lsSet('watchlist_sync_key', keyA)) wechselt sauber auf Liste A ohne B-Titel
+  storage.set('watchlist_sync_key', keyA);
+  ctx.window.dispatchStorage('watchlist_tab_sync_v1', JSON.stringify({
+    key: keyA,
+    items: [{ id: 'a1', title: 'Geheim A', updatedAt: 99 }],
+    deleted: [],
+    familyOverlap: { memberCount: 3, overlaps: [], sharedPicks: [] },
+  }));
+  assert.equal(vm.runInContext('SYNC_KEY', ctx), keyA);
+  assert.equal(vm.runInContext('items.length', ctx), 1);
+  assert.equal(vm.runInContext('items[0].id', ctx), 'a1');
+  assert.equal(vm.runInContext('familyMemberCount', ctx), 3);
+});
+
+test('w1: syncRetryBusy bleibt waehrend eines syncAgain-Folgelaufs aktiv', async () => {
+  let getCount = 0;
+  let releaseSecond = null;
+  const keyA = 'a'.repeat(40);
+  const { ctx, getEl } = createHarness({}, async () => {
+    getCount++;
+    if (getCount === 1) return { ok: true, json: async () => ({ items: [] }) };
+    return new Promise((resolve) => {
+      releaseSecond = () => resolve({ ok: true, json: async () => ({ items: [] }) });
+    });
+  });
+  vm.runInContext(`
+    SYNC_KEY = '${keyA}';
+    SYNC_ENABLED = true;
+    syncProblem = 'fail';
+    lsSet('watchlist_sync_key', '${keyA}');
+  `, ctx);
+  ctx.setupOfflineAndInstallUi();
+  const btn = getEl('syncBannerBtn');
+  // Force an active first run that triggers a second run via syncAgain
+  vm.runInContext('syncRunning = true;', ctx);
+  btn.dispatchEvent({ type: 'click' });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(vm.runInContext('syncRetryBusy', ctx), true);
+  assert.equal(vm.runInContext('syncAgain', ctx), true);
+  // Simulate first run finishing while syncAgain is set
+  vm.runInContext('syncRunning = false; syncRunId = 1;', ctx);
+  // Directly start second run like finally does
+  const second = ctx.syncWithServer();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(vm.runInContext('syncRetryBusy', ctx), true);
+  releaseSecond();
+  await second;
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(vm.runInContext('syncRetryBusy', ctx), false);
 });
