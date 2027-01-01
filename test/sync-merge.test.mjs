@@ -111,3 +111,137 @@ test('Gleichstand: juengere Anbieter-Pruefung bleibt (qa#2)', () => {
   assert.equal(mergeItems(local, remote, NOW)[0].providers.checkedAt, NOW - 5);
   assert.equal(mergeItems(remote, local, NOW)[0].providers.checkedAt, NOW - 5);
 });
+
+test('w2: passiver Provider-Refresh belebt geloeschten Titel nicht wieder', () => {
+  const tomb = makeTombstone(t('a1'), NOW - 50);
+  const refreshed = t('a1', {
+    updatedAt: NOW - 1000,
+    providerCheckedAt: NOW - 5,
+    providers: { flat: ['netflix'], checkedAt: NOW - 5 },
+    serviceId: 'netflix',
+  });
+  const m = mergeItems([refreshed], [tomb], NOW);
+  const { live, deleted } = splitItems(m);
+  assert.equal(live.length, 0);
+  assert.equal(deleted.length, 1);
+  const m2 = mergeItems([tomb], [refreshed], NOW);
+  assert.equal(splitItems(m2).live.length, 0);
+  assert.equal(splitItems(m2).deleted.length, 1);
+});
+
+test('w2: User-Edit (watched/shortlist) bleibt bei neuerem Provider-Check erhalten', () => {
+  const edited = t('a1', {
+    watched: true,
+    shortlist: null,
+    serviceId: 'arte',
+    updatedAt: NOW - 50,
+    providerCheckedAt: NOW - 9000,
+    providers: { flat: ['arte'], checkedAt: NOW - 9000 },
+  });
+  const refreshed = t('a1', {
+    watched: false,
+    shortlist: 0,
+    serviceId: 'prime',
+    updatedAt: NOW - 1000,
+    providerCheckedAt: NOW - 5,
+    providers: { flat: ['prime'], checkedAt: NOW - 5 },
+  });
+  const out = mergeItems([edited], [refreshed], NOW)[0];
+  assert.equal(out.watched, true);
+  assert.equal(out.shortlist, null);
+  assert.equal(out.serviceId, 'arte', 'Gesehene Titel behalten ihren Dienst');
+  assert.equal(out.providers.checkedAt, NOW - 5);
+  assert.deepEqual(out.providers.flat, ['prime']);
+  assert.equal(out.providerCheckedAt, NOW - 5);
+});
+
+test('w2: gepinnter Dienst (pinnedServiceId) wird durch juengeren Provider-Check nicht ersetzt', () => {
+  const pinned = t('a1', {
+    pinnedServiceId: 'sky',
+    serviceId: 'sky',
+    updatedAt: NOW - 50,
+    providerCheckedAt: NOW - 9000,
+    providers: { flat: [], checkedAt: NOW - 9000 },
+  });
+  const refreshed = t('a1', {
+    serviceId: 'netflix',
+    updatedAt: NOW - 1000,
+    providerCheckedAt: NOW - 5,
+    providers: { flat: ['netflix'], checkedAt: NOW - 5 },
+  });
+  const out = mergeItems([pinned], [refreshed], NOW)[0];
+  assert.equal(out.pinnedServiceId, 'sky');
+  assert.equal(out.serviceId, 'sky');
+  assert.deepEqual(out.providers.flat, ['netflix']);
+  assert.equal(out.providerCheckedAt, NOW - 5);
+});
+
+test('w2: ungesehener ungepinnter Titel uebernimmt neuen Anbieter ohne User-Felder zu ueberschreiben', () => {
+  const edited = t('a1', {
+    shortlist: 0,
+    serviceId: null,
+    updatedAt: NOW - 50,
+    providerCheckedAt: NOW - 9000,
+    providers: { flat: [], checkedAt: NOW - 9000 },
+  });
+  const refreshed = t('a1', {
+    shortlist: null,
+    serviceId: 'ard',
+    updatedAt: NOW - 1000,
+    providerCheckedAt: NOW - 5,
+    providers: { flat: ['ard'], checkedAt: NOW - 5 },
+  });
+  const out = mergeItems([edited], [refreshed], NOW)[0];
+  assert.equal(out.shortlist, 0);
+  assert.equal(out.serviceId, 'ard');
+  assert.equal(out.updatedAt, NOW - 50);
+  assert.equal(out.providerCheckedAt, NOW - 5);
+});
+
+test('w2: parallele Feld-Edits (watched + pinnedServiceId) bleiben beide erhalten', () => {
+  const devA = t('a1', {
+    watched: true,
+    shortlist: null,
+    serviceId: 'arte',
+    updatedAt: NOW - 100,
+    fieldUpdatedAt: { watched: NOW - 100 },
+  });
+  const devB = t('a1', {
+    watched: false,
+    shortlist: 0,
+    pinnedServiceId: 'sky',
+    serviceId: 'sky',
+    updatedAt: NOW - 50,
+    fieldUpdatedAt: { pinnedServiceId: NOW - 50 },
+  });
+  const outAB = mergeItems([devA], [devB], NOW)[0];
+  assert.equal(outAB.watched, true, 'Neueres watched von A bleibt erhalten');
+  assert.equal(outAB.pinnedServiceId, 'sky', 'Neueres pinnedServiceId von B bleibt erhalten');
+  assert.equal(outAB.shortlist, null, 'Geschaute Titel bleiben nicht auf Shortlist');
+
+  const outBA = mergeItems([devB], [devA], NOW)[0];
+  assert.equal(outBA.watched, true);
+  assert.equal(outBA.pinnedServiceId, 'sky');
+});
+
+test('w2: aelterer Client ohne fieldUpdatedAt wird nicht durch aelteren Feld-Zeitstempel benachteiligt', () => {
+  const modernOlder = t('a1', {
+    watched: false,
+    updatedAt: NOW - 500,
+    fieldUpdatedAt: { watched: NOW - 500 },
+  });
+  const legacyNewer = t('a1', {
+    watched: true,
+    updatedAt: NOW - 10,
+  });
+  const out = mergeItems([modernOlder], [legacyNewer], NOW)[0];
+  assert.equal(out.watched, true);
+});
+
+test('w2: applyProviders in app.js veraendert updatedAt nicht', () => {
+  const appSrc = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const fnMatch = appSrc.match(/function applyProviders\(item, providers\) \{[\s\S]*?\n\}/);
+  assert.ok(fnMatch, 'applyProviders nicht gefunden');
+  assert.equal(/item\.updatedAt\s*=/.test(fnMatch[0]), false, 'applyProviders darf updatedAt nicht setzen');
+  assert.match(fnMatch[0], /item\.providerCheckedAt\s*=/);
+});

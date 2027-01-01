@@ -726,7 +726,7 @@ async function applySyncKey(rawInput, opts = {}) {
     if (tonightMood === 'shared') tonightMood = 'all';
     if (activeListOccasion === 'shared') activeListOccasion = 'all';
     lsRemove(UNSENT_KEY);
-    saveItemsLocal();
+    saveItemsLocal({ publish: false });
   }
   SYNC_KEY = parsed;
   SYNC_ENABLED = true;
@@ -1351,13 +1351,13 @@ function syncFromOtherTabKey(nextKeyArg, env) {
   fetchFamilyOverlap();
 }
 
-function saveItemsLocal() {
+function saveItemsLocal(opts = {}) {
   // Multi-Tab-Schutz: Wenn ein anderer Tab den Sync-Schluessel gewechselt hat,
   // duerfen veraltete Tabs dessen localStorage nicht ueberschreiben.
   if (!isStorageKeyOwner()) return false;
   lsSet(STORAGE_KEY, JSON.stringify(items));
   lsSet(DELETED_KEY, JSON.stringify(deletedItems));
-  publishTabSyncEnvelope();
+  if (opts.publish !== false) publishTabSyncEnvelope();
   return true;
 }
 
@@ -1615,13 +1615,19 @@ function getShortlistItems() {
     .sort((a, b) => a.shortlist - b.shortlist);
 }
 
+function touchItemField(item, field, now = Date.now()) {
+  if (!item) return;
+  item.updatedAt = now;
+  item.fieldUpdatedAt = { ...(item.fieldUpdatedAt && typeof item.fieldUpdatedAt === 'object' ? item.fieldUpdatedAt : {}), [field]: now };
+}
+
 function addToShortlist(itemId) {
   const current = getShortlistItems();
   if (current.length >= SHORTLIST_MAX) return false;
   const item = items.find(i => i.id === itemId);
   if (!item || item.watched || item.shortlist != null) return false;
   item.shortlist = current.length;
-  item.updatedAt = Date.now();
+  touchItemField(item, 'shortlist');
   saveItems();
   renderShortlist();
   return true;
@@ -1631,7 +1637,7 @@ function removeFromShortlist(itemId) {
   const item = items.find(i => i.id === itemId);
   if (!item || item.shortlist == null) return;
   item.shortlist = null;
-  item.updatedAt = Date.now();
+  touchItemField(item, 'shortlist');
   // Re-index remaining positions
   reindexShortlist();
   saveItems();
@@ -1674,7 +1680,7 @@ function undoWatched(id, before) {
   const item = items.find(i => String(i.id) === String(id));
   if (!item) return;
   item.watched = before.watched;
-  item.updatedAt = Date.now();
+  touchItemField(item, 'watched');
   restoreShortlistSlot(item, before.shortlist);
   saveItems();
   renderShortlist();
@@ -1686,7 +1692,7 @@ function undoWatched(id, before) {
 function reindexShortlist(list = getShortlistItems()) {
   const now = Date.now();
   list.forEach((it, idx) => {
-    if (it.shortlist !== idx) { it.shortlist = idx; it.updatedAt = now; }
+    if (it.shortlist !== idx) { it.shortlist = idx; touchItemField(it, 'shortlist', now); }
   });
 }
 
@@ -2605,7 +2611,7 @@ async function fetchFamilyOverlap() {
     const res = await fetchT(FAMILY_OVERLAP_URL, { headers: { 'X-API-Key': reqKey }, cache: 'no-store' });
     if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY || !res.ok) return null;
     const data = await res.json();
-    if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY || !data) return null;
+    if (reqEpoch !== syncSwitchEpoch || reqKey !== SYNC_KEY || !data || !isStorageKeyOwner()) return null;
     lsSet(FAMILY_OVERLAP_KEY, JSON.stringify(data));
     indexFamilyOverlap(data);
     publishTabSyncEnvelope();
@@ -3148,9 +3154,10 @@ function toggleItemWatched(item) {
   if (!item) return;
   const before = { watched: item.watched, shortlist: item.shortlist };
   item.watched = !item.watched;
-  item.updatedAt = Date.now();
+  touchItemField(item, 'watched');
   if (item.watched && item.shortlist != null) {
     item.shortlist = null;
+    touchItemField(item, 'shortlist');
     reindexShortlist();
   }
   saveItems();
@@ -4010,7 +4017,7 @@ function pinService(item, id) {
   const prevServiceId = item.serviceId != null ? item.serviceId : null;
   item.pinnedServiceId = id;
   item.serviceId = id;
-  item.updatedAt = Date.now();
+  touchItemField(item, 'pinnedServiceId');
   saveItems();
   refreshDetailPin(item);
   renderFilterBar();
@@ -4036,7 +4043,7 @@ function unpinService(item) {
   const prevPinned = item.pinnedServiceId || null;
   const prevServiceId = item.serviceId != null ? item.serviceId : null;
   delete item.pinnedServiceId;
-  item.updatedAt = Date.now();
+  touchItemField(item, 'pinnedServiceId');
   applyProviders(item, item.providers || { ...EMPTY_PROVIDERS });
   saveItems();
   refreshDetailPin(item);
@@ -6577,12 +6584,14 @@ function applyProviders(item, providers) {
   const strip = (p) => JSON.stringify({ ...(p || {}), checkedAt: 0 });
   const changedProviders = strip(item.providers) !== strip(providers);
   item.providers = providers;
+  // Passiver Hintergrund-Check darf updatedAt nicht anheben — sonst wuerde ein
+  // Provider-Refresh beim Sync parallele User-Edits oder Loeschungen ueberschreiben.
+  item.providerCheckedAt = (providers && Number(providers.checkedAt)) || Date.now();
   if (next === before) {
-    if (changedProviders) { item.updatedAt = Date.now(); return 'updated'; }
+    if (changedProviders) return 'updated';
     return null;
   }
   item.serviceId = next;
-  item.updatedAt = Date.now();
   if (before == null) return 'promoted';
   return next == null ? 'demoted' : 'changed';
 }
